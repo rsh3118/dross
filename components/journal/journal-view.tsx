@@ -117,11 +117,13 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
       ) : (
         selected && (
           <div className="flex min-w-0 flex-col gap-6">
-            <JournalTasks key={`tasks-${selected.id}`} entry={selected} />
             {selected.type === 'daily' ? (
               <DailyEditor key={selected.id} entry={selected} />
             ) : (
-              <RelationshipEditor key={selected.id} entry={selected} />
+              <>
+                <JournalTasks key={`tasks-${selected.id}`} entry={selected} />
+                <RelationshipEditor key={selected.id} entry={selected} />
+              </>
             )}
           </div>
         )
@@ -354,6 +356,7 @@ function DailyEditor({ entry }: { entry: JournalEntry }) {
         </div>
       )}
     >
+      <JournalTasks entry={entry} />
       <section aria-labelledby={`feelings-${entry.id}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
         <h3 id={`feelings-${entry.id}`} className="font-mono text-xs uppercase tracking-widest text-primary">Feelings &amp; the day</h3>
         <ListEditor surface={3} title="Big feelings today" items={body.feelings} onChange={(next) => updateList('feelings', next)} placeholder="Name a feeling…" />
