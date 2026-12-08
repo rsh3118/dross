@@ -289,22 +289,9 @@ export function TaskRow({
             </SelectContent>
           </Select>
 
-          {projects.length > 0 && (
-            <Select
-              value={task.boulderId ? String(task.boulderId) : 'none'}
-              onValueChange={(v) => patch({ boulderId: !v || v === 'none' ? null : Number(v) })}
-            >
-              <SelectTrigger aria-label="Project" className={cn(triggerCls, 'w-44')}>
-                <SelectValue placeholder="No project" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">No project</SelectItem>
-                {projects.map((b) => (
-                  <SelectItem key={b.id} value={String(b.id)}>{b.title}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
+          <button type="button" onClick={onOpen} className={cn(triggerCls, 'max-w-44 truncate border text-left text-muted-foreground hover:text-foreground')}>
+            {projects.find((item) => item.id === task.boulderId)?.title ?? 'Add associations'}
+          </button>
 
           <Input
             type="date"

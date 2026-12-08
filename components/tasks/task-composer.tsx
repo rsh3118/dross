@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { ChevronDown, Circle, Mountain, Plus, Sparkles, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, Plus, Sparkles, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
   Recurrence,
@@ -37,6 +37,8 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ColorDot } from '@/components/tasks/task-visuals'
+import { DraftAssociations } from '@/components/tasks/draft-associations'
+import { updatePlanningAssociations } from '@/app/actions/structure'
 
 export type ProjectOptions = {
   mountains: { id: number; title: string }[]
@@ -89,7 +91,9 @@ export function TaskComposer({
   const [type, setType] = useState<TaskType | typeof GUESS>('task')
   const [recurrence, setRecurrence] = useState<Recurrence>(defaults.recurrence ?? 'none')
   const [recurrenceCount, setRecurrenceCount] = useState('7')
-  const [project, setProject] = useState(defaults.project ?? '')
+  const [project, setProject] = useState('')
+  const [boulderIds, setBoulderIds] = useState<number[]>(() => defaults.project?.startsWith('b-') ? [Number(defaults.project.slice(2))] : [])
+  const [mountainIds, setMountainIds] = useState<number[]>(() => defaults.project?.startsWith('m-') ? [Number(defaults.project.slice(2))] : [])
   const [urgency, setUrgency] = useState<'top' | 'today' | 'week' | 'backlog'>(defaults.urgency ?? 'top')
 
   const hasProjects = projects.mountains.length > 0 || projects.boulders.length > 0
@@ -131,7 +135,7 @@ export function TaskComposer({
     const createPriority: TaskPriority =
       parsed.priority ?? (priority === GUESS ? 'normal' : priority)
     const createType: TaskType = parsed.type ?? (type === GUESS ? 'task' : type)
-    const ids = projectToIds(project === GUESS ? '' : project)
+    const ids = { boulderId: boulderIds[0] ?? null, mountainId: mountainIds[0] ?? null }
 
     startTransition(async () => {
       try {
@@ -152,6 +156,13 @@ export function TaskComposer({
           isResearch: parsed.research,
         })
         setQuick('')
+        if (boulderIds.length > 1 || mountainIds.length > 1) {
+          try {
+            await updatePlanningAssociations({ type: 'task', id: created.id, boulderIds, mountainIds })
+          } catch {
+            toast.error('Task created, but some associations could not be added. Open the task to try again.')
+          }
+        }
         if (parsed.research) toast('Research agent queued', { description: parsed.title })
         if (!usesAI) return
 
@@ -405,35 +416,13 @@ export function TaskComposer({
               )}
             </Field>
 
-            {hasProjects && (
-              <Field label="Boulder or mountain">
-                <Select value={project || 'none'} onValueChange={(v) => setProject(!v || v === 'none' ? '' : v)}>
-                  <SelectTrigger className={fieldCls}>
-                    <SelectValue>
-                      {project === GUESS ? (
-                        <GuessLabel />
-                      ) : (
-                        projectLabel(project, projects)
-                      )}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={GUESS}><GuessLabel /></SelectItem>
-                    <SelectItem value="none">No association</SelectItem>
-                    {projects.mountains.map((m) => (
-                      <SelectItem key={`m-${m.id}`} value={`m-${m.id}`}>
-                        <Mountain className="size-3.5 text-muted-foreground" /> {m.title}
-                      </SelectItem>
-                    ))}
-                    {projects.boulders.map((b) => (
-                      <SelectItem key={`b-${b.id}`} value={`b-${b.id}`}>
-                        <Circle className="size-3.5 text-muted-foreground" /> {b.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-            )}
+            <div className="col-span-full flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium">Boulders and mountains</span>
+                {hasProjects && <Button type="button" size="sm" variant={project === GUESS ? 'secondary' : 'outline'} onClick={() => { setProject(project === GUESS ? '' : GUESS); setBoulderIds([]); setMountainIds([]) }}><Sparkles data-icon="inline-start" /> Guess association</Button>}
+              </div>
+              {project !== GUESS && <DraftAssociations projects={projects} boulderIds={boulderIds} mountainIds={mountainIds} onBouldersChange={setBoulderIds} onMountainsChange={setMountainIds} />}
+            </div>
           </div>
 
   <div className="flex flex-wrap items-center gap-2">
@@ -451,24 +440,6 @@ export function TaskComposer({
         </div>
       )}
     </div>
-  )
-}
-
-function projectLabel(value: string, projects: ProjectOptions) {
-  if (!value || value === 'none') return <span className="text-muted-foreground">No association</span>
-  if (value.startsWith('m-')) {
-    const m = projects.mountains.find((x) => `m-${x.id}` === value)
-    return (
-      <span className="flex items-center gap-2">
-        <Mountain className="size-3.5 text-muted-foreground" /> {m?.title ?? 'Project'}
-      </span>
-    )
-  }
-  const b = projects.boulders.find((x) => `b-${x.id}` === value)
-  return (
-    <span className="flex items-center gap-2">
-      <Circle className="size-3.5 text-muted-foreground" /> {b?.title ?? 'Project'}
-    </span>
   )
 }
 
