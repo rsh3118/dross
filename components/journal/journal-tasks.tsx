@@ -5,7 +5,9 @@ import { ChevronDown, RefreshCw } from 'lucide-react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
 import { addJournalTask, listJournalTasks, refreshJournalTasks } from '@/app/actions/journal-tasks'
+import { listTasks } from '@/app/actions/tasks'
 import type { JournalEntry, JournalTaskListName, JournalTaskLists } from '@/lib/db/schema'
+import { TaskSheet } from '@/components/tasks/task-sheet'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -46,7 +48,7 @@ function BackfillTask({ entryId, start, end, list, update }: { entryId: number; 
   )
 }
 
-function TaskSection({ entryId, start, end, label, list, surface, data, update }: { entryId: number; start: string; end: string; label: string; list: JournalTaskListName; surface: string; data: JournalTaskLists | null; update: (lists: JournalTaskLists) => Promise<unknown> }) {
+function TaskSection({ entryId, start, end, label, list, surface, data, update, onOpenTask }: { entryId: number; start: string; end: string; label: string; list: JournalTaskListName; surface: string; data: JournalTaskLists | null; update: (lists: JournalTaskLists) => Promise<unknown>; onOpenTask: (id: number) => void }) {
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
   const items = data?.[list]
@@ -79,9 +81,11 @@ function TaskSection({ entryId, start, end, label, list, surface, data, update }
         {!items ? <p className="text-sm text-muted-foreground">Refresh to save tasks for this existing entry.</p> : items.length ? (
           <ul className="flex flex-col gap-1.5">
             {items.map((task) => (
-              <li key={task.id} className="flex items-start gap-2.5 rounded-md border border-primary/20 bg-journal-7 px-3 py-2 text-sm">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/50" aria-hidden="true" />
-                <span className="min-w-0 flex-1 break-words leading-relaxed">{task.title}</span>
+              <li key={task.id}>
+                <button type="button" onClick={() => onOpenTask(task.id)} className="flex w-full items-start gap-2.5 rounded-md border border-primary/20 bg-journal-7 px-3 py-2 text-left text-sm hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/50" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 break-words leading-relaxed">{task.title}</span>
+                </button>
               </li>
             ))}
           </ul>
@@ -96,6 +100,12 @@ export function JournalTasks({ entry }: { entry: JournalEntry }) {
   const start = new Date(entry.entryDate).toISOString().slice(0, 10)
   const end = entry.entryEndDate ?? start
   const { data, error, mutate } = useSWR(['journal-tasks', entry.id], () => listJournalTasks(entry.id), { fallbackData: entry.taskLists })
+  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null)
+  const { data: selectedTask, error: taskError, isLoading: taskLoading, mutate: mutateTask } = useSWR(
+    selectedTaskId === null ? null : ['journal-task-editor', selectedTaskId],
+    async ([, id]: [string, number]) => (await listTasks()).find((task) => task.id === id) ?? null,
+    { revalidateOnFocus: false, revalidateOnReconnect: false },
+  )
   const update = (lists: JournalTaskLists) => mutate(lists, { revalidate: false })
 
   return (
@@ -111,10 +121,21 @@ export function JournalTasks({ entry }: { entry: JournalEntry }) {
             ['Added', 'added', 'bg-journal-4'],
             ['Overdue', 'overdue', 'bg-journal-5'],
           ] as const).map(([label, list, surface]) => (
-            <TaskSection key={list} entryId={entry.id} start={start} end={end} label={label} list={list} surface={surface} data={data} update={update} />
+            <TaskSection key={list} entryId={entry.id} start={start} end={end} label={label} list={list} surface={surface} data={data} update={update} onOpenTask={(id) => {
+              if (id === selectedTaskId) void mutateTask()
+              else setSelectedTaskId(id)
+            }} />
           ))}
         </div>
       )}
+      {selectedTaskId !== null && taskLoading && <p role="status" className="text-sm text-muted-foreground">Loading task…</p>}
+      {selectedTaskId !== null && (taskError || selectedTask === null) && (
+        <p role="alert" className="text-sm text-destructive">{taskError ? 'Could not load task. Try again.' : 'This task no longer exists or has been archived.'}</p>
+      )}
+      <TaskSheet task={selectedTask ?? null} onClose={() => {
+        void mutateTask(undefined, { revalidate: false })
+        setSelectedTaskId(null)
+      }} />
     </section>
   )
 }
