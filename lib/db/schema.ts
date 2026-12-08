@@ -232,7 +232,8 @@ export const taskSubtasks = pgTable(
 )
 
 // Mountains = long-range objectives (Notion "Mountains ⛰️" / 2026 Goals).
-export type StructureStatus = 'active' | 'done' | 'someday'
+export type StructureStatus = 'active' | 'done' | 'someday' | 'todo' | 'in_progress' | 'paused'
+export type StructurePriority = 'critical' | 'high' | 'medium' | 'low'
 export type MountainArea =
   | 'body'
   | 'career'
@@ -249,6 +250,10 @@ export const mountains = pgTable('mountains', {
   description: text('description'),
   area: text('area').$type<MountainArea>().notNull().default('other'),
   status: text('status').$type<StructureStatus>().notNull().default('active'),
+  priority: text('priority').$type<StructurePriority>().notNull().default('medium'),
+  group: text('planning_group').$type<TaskGroup>().notNull().default('work'),
+  dueAt: timestamp('due_at', { withTimezone: true }),
+  tags: text('tags').array().notNull().default([]),
   progress: integer('progress').notNull().default(0),
   archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -263,9 +268,22 @@ export const boulders = pgTable('boulders', {
   description: text('description'),
   mountainId: integer('mountain_id'),
   status: text('status').$type<StructureStatus>().notNull().default('active'),
+  priority: text('priority').$type<StructurePriority>().notNull().default('medium'),
+  group: text('planning_group').$type<TaskGroup>().notNull().default('work'),
+  dueAt: timestamp('due_at', { withTimezone: true }),
+  tags: text('tags').array().notNull().default([]),
   archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const structureComments = pgTable('structure_comments', {
+  id: serial('id').primaryKey(),
+  userId: text('userId').notNull(),
+  entityType: text('entity_type').$type<'mountain' | 'boulder'>().notNull(),
+  entityId: integer('entity_id').notNull(),
+  content: text('content').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
 export type WikiSource = { title: string; url: string; note?: string }

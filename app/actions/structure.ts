@@ -8,16 +8,25 @@ import {
   boulders,
   mountains,
   tasks,
+  structureComments,
   type MountainArea,
   type StructureStatus,
 } from '@/lib/db/schema'
 import { getUserId } from '@/lib/session'
 
+const planningFields = {
+  status: z.enum(['active', 'done', 'someday', 'todo', 'in_progress', 'paused']).optional(),
+  priority: z.enum(['critical', 'high', 'medium', 'low']).optional(),
+  group: z.enum(['work', 'personal']).optional(),
+  dueAt: z.string().datetime({ offset: true }).nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(32)).max(12).optional(),
+}
+
 const mountainInput = z.object({
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().max(2000).optional().nullable(),
   area: z.enum(['body', 'career', 'relationships', 'mind', 'finance', 'lifestyle', 'other']).optional(),
-  status: z.enum(['active', 'done', 'someday']).optional(),
+  ...planningFields,
   progress: z.number().int().min(0).max(100).optional(),
 })
 
@@ -25,7 +34,7 @@ const boulderInput = z.object({
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().max(2000).optional().nullable(),
   mountainId: z.number().int().positive().nullable().optional(),
-  status: z.enum(['active', 'done', 'someday']).optional(),
+  ...planningFields,
 })
 
 function revalidate() {
@@ -65,7 +74,11 @@ export async function createMountain(raw: z.infer<typeof mountainInput>) {
       title: data.title,
       description: data.description ?? null,
       area: (data.area ?? 'other') as MountainArea,
-      status: (data.status ?? 'active') as StructureStatus,
+      status: (data.status ?? 'todo') as StructureStatus,
+      priority: data.priority ?? 'medium',
+      group: data.group ?? 'work',
+      dueAt: data.dueAt ? new Date(data.dueAt) : null,
+      tags: data.tags ?? [],
       progress: data.progress ?? 0,
     })
     .returning()
@@ -83,6 +96,10 @@ export async function updateMountain(id: number, raw: Partial<z.infer<typeof mou
       ...(data.description !== undefined && { description: data.description }),
       ...(data.area !== undefined && { area: data.area as MountainArea }),
       ...(data.status !== undefined && { status: data.status as StructureStatus }),
+      ...(data.priority !== undefined && { priority: data.priority }),
+      ...(data.group !== undefined && { group: data.group }),
+      ...(data.dueAt !== undefined && { dueAt: data.dueAt ? new Date(data.dueAt) : null }),
+      ...(data.tags !== undefined && { tags: data.tags }),
       ...(data.progress !== undefined && { progress: data.progress }),
       updatedAt: new Date(),
     })
@@ -107,6 +124,7 @@ export async function archiveMountain(id: number) {
 export async function createBoulder(raw: z.infer<typeof boulderInput>) {
   const userId = await getUserId()
   const data = boulderInput.parse(raw)
+  if (data.mountainId) await ownedStructure(userId, 'mountain', data.mountainId)
   const [row] = await db
     .insert(boulders)
     .values({
@@ -114,7 +132,11 @@ export async function createBoulder(raw: z.infer<typeof boulderInput>) {
       title: data.title,
       description: data.description ?? null,
       mountainId: data.mountainId ?? null,
-      status: (data.status ?? 'active') as StructureStatus,
+      status: (data.status ?? 'todo') as StructureStatus,
+      priority: data.priority ?? 'medium',
+      group: data.group ?? 'work',
+      dueAt: data.dueAt ? new Date(data.dueAt) : null,
+      tags: data.tags ?? [],
     })
     .returning()
   revalidate()
@@ -124,6 +146,7 @@ export async function createBoulder(raw: z.infer<typeof boulderInput>) {
 export async function updateBoulder(id: number, raw: Partial<z.infer<typeof boulderInput>>) {
   const userId = await getUserId()
   const data = boulderInput.partial().parse(raw)
+  if (data.mountainId) await ownedStructure(userId, 'mountain', data.mountainId)
   const [row] = await db
     .update(boulders)
     .set({
@@ -131,12 +154,43 @@ export async function updateBoulder(id: number, raw: Partial<z.infer<typeof boul
       ...(data.description !== undefined && { description: data.description }),
       ...(data.mountainId !== undefined && { mountainId: data.mountainId }),
       ...(data.status !== undefined && { status: data.status as StructureStatus }),
+      ...(data.priority !== undefined && { priority: data.priority }),
+      ...(data.group !== undefined && { group: data.group }),
+      ...(data.dueAt !== undefined && { dueAt: data.dueAt ? new Date(data.dueAt) : null }),
+      ...(data.tags !== undefined && { tags: data.tags }),
       updatedAt: new Date(),
     })
     .where(and(eq(boulders.id, id), eq(boulders.userId, userId)))
     .returning()
   revalidate()
   return row
+}
+
+async function ownedStructure(userId: string, type: 'mountain' | 'boulder', id: number) {
+  const table = type === 'mountain' ? mountains : boulders
+  const [row] = await db.select({ id: table.id }).from(table)
+    .where(and(eq(table.id, id), eq(table.userId, userId), isNull(table.archivedAt))).limit(1)
+  if (!row) throw new Error(`${type} not found`)
+}
+
+export async function listStructureComments(type: 'mountain' | 'boulder', id: number) {
+  const userId = await getUserId()
+  z.enum(['mountain', 'boulder']).parse(type)
+  z.number().int().positive().parse(id)
+  await ownedStructure(userId, type, id)
+  return db.select().from(structureComments).where(and(
+    eq(structureComments.userId, userId), eq(structureComments.entityType, type), eq(structureComments.entityId, id),
+  )).orderBy(asc(structureComments.createdAt))
+}
+
+export async function addStructureComment(type: 'mountain' | 'boulder', id: number, content: string) {
+  const userId = await getUserId()
+  z.enum(['mountain', 'boulder']).parse(type)
+  z.number().int().positive().parse(id)
+  const text = z.string().trim().min(1).max(4000).parse(content)
+  await ownedStructure(userId, type, id)
+  const [comment] = await db.insert(structureComments).values({ userId, entityType: type, entityId: id, content: text }).returning()
+  return comment
 }
 
 export async function archiveBoulder(id: number) {

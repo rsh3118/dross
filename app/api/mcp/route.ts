@@ -22,6 +22,7 @@ import {
   proposals,
   recordings,
   settings,
+  structureComments,
   taskComments,
   taskSubtasks,
   tasks,
@@ -107,6 +108,9 @@ const tools = [
   { name: 'restore_wiki_revision', description: 'Restore a selected revision as a new revision of its wiki page.', inputSchema: { type: 'object', required: ['pageId', 'revisionId'], properties: { pageId: { type: 'integer', minimum: 1 }, revisionId: { type: 'integer', minimum: 1 } } } },
   { name: 'run_agent', description: 'Start one of your scheduled agents now. Code-change runs can create a pull request; research requires a topic.', inputSchema: { type: 'object', required: ['agent'], properties: { agent: { type: 'string', enum: ['research', 'housekeeping', 'newsletter', 'notify', 'code'] }, topic: { type: 'string', minLength: 3, maxLength: 2000 } } } },
   { name: 'list_structure', description: 'List active mountains, boulders, and their linked task summaries.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'update_structure_details', description: 'Update the status, priority, group, due date, tags, title, or description of a mountain or boulder.', inputSchema: { type: 'object', required: ['type', 'id'], properties: { type: { type: 'string', enum: ['mountain', 'boulder'] }, id: { type: 'integer', minimum: 1 }, title: { type: 'string', minLength: 1, maxLength: 160 }, description: { type: ['string', 'null'], maxLength: 2000 }, status: { type: 'string', enum: ['todo', 'in_progress', 'paused', 'done'] }, priority: { type: 'string', enum: ['critical', 'high', 'medium', 'low'] }, group: { type: 'string', enum: ['work', 'personal'] }, dueAt: { type: ['string', 'null'], format: 'date-time' }, tags: { type: 'array', maxItems: 12, items: { type: 'string', minLength: 1, maxLength: 32 } } } } },
+  { name: 'list_structure_comments', description: 'List comments on an owned mountain or boulder.', inputSchema: { type: 'object', required: ['type', 'id'], properties: { type: { type: 'string', enum: ['mountain', 'boulder'] }, id: { type: 'integer', minimum: 1 } } } },
+  { name: 'add_structure_comment', description: 'Add a comment to an owned mountain or boulder.', inputSchema: { type: 'object', required: ['type', 'id', 'content'], properties: { type: { type: 'string', enum: ['mountain', 'boulder'] }, id: { type: 'integer', minimum: 1 }, content: { type: 'string', minLength: 1, maxLength: 4000 } } } },
   { name: 'create_mountain', description: 'Create a goal mountain.', inputSchema: { type: 'object', required: ['title'], properties: { title: { type: 'string', minLength: 1, maxLength: 160 }, description: { type: ['string', 'null'], maxLength: 2000 }, area: { type: 'string', enum: ['body', 'career', 'relationships', 'mind', 'finance', 'lifestyle', 'other'] }, status: { type: 'string', enum: ['active', 'done', 'someday'] }, progress: { type: 'integer', minimum: 0, maximum: 100 } } } },
   { name: 'update_mountain', description: 'Update a mountain.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 }, title: { type: 'string', minLength: 1, maxLength: 160 }, description: { type: ['string', 'null'], maxLength: 2000 }, area: { type: 'string', enum: ['body', 'career', 'relationships', 'mind', 'finance', 'lifestyle', 'other'] }, status: { type: 'string', enum: ['active', 'done', 'someday'] }, progress: { type: 'integer', minimum: 0, maximum: 100 } } } },
   { name: 'archive_mountain', description: 'Archive a mountain and detach its linked boulders and tasks.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } },
@@ -275,7 +279,7 @@ export async function POST(request: Request) {
 
   const name = body.params?.name
   const args = body.params?.arguments ?? {}
-  const requiredScope = name === 'get_database_schema' ? 'mcp:schema' : ['list_tasks', 'list_task_comments', 'list_wiki_pages', 'get_wiki_page', 'list_journal_entries', 'list_journal_tasks', 'list_dossier_people', 'get_dossier_person', 'list_dossier_comments', 'list_structure', 'list_interests', 'list_notifications', 'list_agent_runs', 'list_captured_tasks', 'list_proposals', 'list_newsletters', 'list_purchases', 'get_app_preferences', 'list_recordings', 'list_task_subtasks', 'list_wiki_revisions', 'search_dross', 'get_agent_run'].includes(name) ? 'mcp:read' : ['import_amazon_purchases', 'update_app_preferences', 'resolve_captured_task', 'resolve_all_captured_tasks', 'resolve_proposal', 'mark_all_notifications_read', 'run_agent', 'archive_wiki_page', 'restore_wiki_revision', 'set_task_status', 'archive_task', 'delete_task', 'research_task', 'create_task_subtask', 'update_task_subtask', 'complete_task_subtask', 'delete_task_subtask', 'create_task', 'update_task', 'add_task_comment', 'create_wiki_page', 'update_wiki_page', 'create_journal_entry', 'update_journal_entry', 'archive_journal_entry', 'create_journal_task', 'create_dossier_person', 'update_dossier_person', 'delete_dossier_person', 'create_dossier_history', 'delete_dossier_history', 'create_dossier_reflection', 'delete_dossier_reflection', 'create_mountain', 'update_mountain', 'archive_mountain', 'create_boulder', 'update_boulder', 'archive_boulder', 'add_interest', 'remove_interest', 'mark_notification_read'].includes(name) ? 'mcp:write' : null
+  const requiredScope = name === 'get_database_schema' ? 'mcp:schema' : ['list_tasks', 'list_task_comments', 'list_wiki_pages', 'get_wiki_page', 'list_journal_entries', 'list_journal_tasks', 'list_dossier_people', 'get_dossier_person', 'list_dossier_comments', 'list_structure', 'list_structure_comments', 'list_interests', 'list_notifications', 'list_agent_runs', 'list_captured_tasks', 'list_proposals', 'list_newsletters', 'list_purchases', 'get_app_preferences', 'list_recordings', 'list_task_subtasks', 'list_wiki_revisions', 'search_dross', 'get_agent_run'].includes(name) ? 'mcp:read' : ['import_amazon_purchases', 'update_app_preferences', 'resolve_captured_task', 'resolve_all_captured_tasks', 'resolve_proposal', 'mark_all_notifications_read', 'run_agent', 'archive_wiki_page', 'restore_wiki_revision', 'set_task_status', 'archive_task', 'delete_task', 'research_task', 'create_task_subtask', 'update_task_subtask', 'complete_task_subtask', 'delete_task_subtask', 'create_task', 'update_task', 'add_task_comment', 'create_wiki_page', 'update_wiki_page', 'create_journal_entry', 'update_journal_entry', 'archive_journal_entry', 'create_journal_task', 'create_dossier_person', 'update_dossier_person', 'delete_dossier_person', 'create_dossier_history', 'delete_dossier_history', 'create_dossier_reflection', 'delete_dossier_reflection', 'create_mountain', 'update_mountain', 'update_structure_details', 'add_structure_comment', 'archive_mountain', 'create_boulder', 'update_boulder', 'archive_boulder', 'add_interest', 'remove_interest', 'mark_notification_read'].includes(name) ? 'mcp:write' : null
   if (!requiredScope) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Unknown tool' } })
 
   let user: { id: string }
@@ -765,6 +769,32 @@ export async function POST(request: Request) {
     const [revision] = await db.select().from(wikiRevisions).where(and(eq(wikiRevisions.id, args.revisionId), eq(wikiRevisions.pageId, args.pageId), eq(wikiRevisions.userId, user.id))).limit(1)
     if (!revision) value = { error: 'Wiki revision not found' }
     else value = await updateWikiPage({ userId: user.id, id: args.pageId, title: revision.title, content: revision.content, authoredBy: 'user' })
+  } else if (name === 'update_structure_details' || name === 'list_structure_comments' || name === 'add_structure_comment') {
+    const input = z.object({
+      type: z.enum(['mountain', 'boulder']), id: z.number().int().positive(),
+      title: z.string().trim().min(1).max(160).optional(),
+      description: z.string().trim().max(2000).nullable().optional(),
+      status: z.enum(['todo', 'in_progress', 'paused', 'done']).optional(),
+      priority: z.enum(['critical', 'high', 'medium', 'low']).optional(),
+      group: z.enum(['work', 'personal']).optional(),
+      dueAt: z.string().datetime({ offset: true }).nullable().optional(),
+      tags: z.array(z.string().trim().min(1).max(32)).max(12).optional(),
+      content: z.string().trim().min(1).max(4000).optional(),
+    }).safeParse(args)
+    if (!input.success || (name === 'add_structure_comment' && !input.data.content)) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid planning fields' } })
+    const data = input.data
+    const table = data.type === 'mountain' ? mountains : boulders
+    const [owned] = await db.select({ id: table.id }).from(table).where(and(eq(table.id, data.id), eq(table.userId, user.id), isNull(table.archivedAt))).limit(1)
+    if (!owned) value = { error: 'Item not found' }
+    else if (name === 'list_structure_comments') value = await db.select().from(structureComments).where(and(eq(structureComments.userId, user.id), eq(structureComments.entityType, data.type), eq(structureComments.entityId, data.id))).orderBy(asc(structureComments.createdAt))
+    else if (name === 'add_structure_comment') {
+      const [row] = await db.insert(structureComments).values({ userId: user.id, entityType: data.type, entityId: data.id, content: data.content! }).returning()
+      value = row
+    } else {
+      const patch = { ...(data.title !== undefined && { title: data.title }), ...(data.description !== undefined && { description: data.description }), ...(data.status !== undefined && { status: data.status }), ...(data.priority !== undefined && { priority: data.priority }), ...(data.group !== undefined && { group: data.group }), ...(data.dueAt !== undefined && { dueAt: data.dueAt ? new Date(data.dueAt) : null }), ...(data.tags !== undefined && { tags: data.tags }), updatedAt: new Date() }
+      const [row] = await db.update(table).set(patch).where(and(eq(table.id, data.id), eq(table.userId, user.id), isNull(table.archivedAt))).returning()
+      value = row ?? { error: 'Item not found' }
+    }
   } else if (name === 'list_structure') {
     const [activeMountains, activeBoulders, taskSummaries] = await Promise.all([
       db.select().from(mountains).where(and(eq(mountains.userId, user.id), isNull(mountains.archivedAt))).orderBy(desc(mountains.createdAt)),

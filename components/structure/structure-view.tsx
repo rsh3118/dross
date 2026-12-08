@@ -13,6 +13,7 @@ import {
 } from '@/app/actions/structure'
 import { MOUNTAIN_AREAS } from '@/lib/tasks'
 import { cn } from '@/lib/utils'
+import { StructureEditor } from '@/components/structure/structure-editor'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -130,6 +131,7 @@ function MountainCard({
             <p className="text-sm text-muted-foreground text-pretty line-clamp-2">{mountain.description}</p>
           )}
         </div>
+        <StructureEditor type="mountain" item={mountain} />
         <Button
           variant="ghost"
           size="icon"
@@ -183,6 +185,7 @@ function BoulderRow({ boulder, tasks }: { boulder: Boulder; tasks: TaskLite[] })
       <span className="font-mono text-[11px] tabular-nums text-muted-foreground shrink-0">
         {c.open}/{c.total}
       </span>
+      <StructureEditor type="boulder" item={boulder} />
       <button
         type="button"
         aria-label="Archive boulder"
@@ -298,7 +301,7 @@ function NewBoulderDialog({ mountains }: { mountains: Mountain[] }) {
         </DialogHeader>
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="b-title">Project</Label>
+            <Label htmlFor="b-title">Boulder</Label>
             <Input
               id="b-title"
               autoFocus
