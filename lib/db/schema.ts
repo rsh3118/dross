@@ -1,5 +1,6 @@
 import {
   boolean,
+  date,
   index,
   integer,
   jsonb,
@@ -503,6 +504,7 @@ export const journalEntries = pgTable('journal_entries', {
   type: text('type').$type<JournalType>().notNull(),
   title: text('title'),
   entryDate: timestamp('entry_date', { withTimezone: true }).notNull().defaultNow(),
+  entryEndDate: date('entry_end_date'),
   // Daily: the "how did the day go?" short answer. Relationship: unused.
   summary: text('summary'),
   body: jsonb('body').$type<JournalBody>().notNull().default({} as unknown as JournalBody),
