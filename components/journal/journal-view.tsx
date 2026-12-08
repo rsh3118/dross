@@ -25,6 +25,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ListEditor } from './list-editor'
 import { TrackingEditors } from './tracking-editors'
+import { JournalTasks } from './journal-tasks'
 
 type Tab = JournalType
 
@@ -32,6 +33,11 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
   const [tab, setTab] = useState<Tab>('daily')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [pending, startTransition] = useTransition()
+  const [startDate, setStartDate] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  })
+  const [endDate, setEndDate] = useState('')
 
   const byType = useMemo(() => entries.filter((e) => e.type === tab), [entries, tab])
 
@@ -41,9 +47,17 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
 
   const addEntry = () =>
     startTransition(async () => {
-      const row = await createJournalEntry(tab)
-      if (row) setSelectedId(row.id)
-      toast(tab === 'daily' ? 'New daily entry' : 'New Boojiboo entry')
+      try {
+        const row = await createJournalEntry(tab, startDate, endDate || undefined)
+        if ('error' in row) {
+          toast.error(row.error)
+          return
+        }
+        setSelectedId(row.id)
+        toast(tab === 'daily' ? 'New daily entry' : 'New Boojiboo entry')
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Could not create entry')
+      }
     })
 
   return (
@@ -88,11 +102,22 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-end gap-3 rounded-md border bg-card p-3">
+        <label className="flex flex-col gap-1 text-sm">Entry day
+          <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">Through (optional)
+          <Input type="date" min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+        </label>
+        <p className="text-sm text-muted-foreground">Choose a day or a consecutive range before creating an entry.</p>
+      </div>
+
       {byType.length === 0 ? (
         <EmptyState tab={tab} />
       ) : (
         selected && (
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-col gap-6">
+            <JournalTasks key={`tasks-${selected.id}`} entry={selected} />
             {selected.type === 'daily' ? (
               <DailyEditor key={selected.id} entry={selected} />
             ) : (
@@ -118,6 +143,10 @@ function EmptyState({ tab }: { tab: Tab }) {
     </div>
   )
 }
+
+const entryDateLabel = (entry: JournalEntry) => entry.entryEndDate
+  ? `${formatEntryDate(entry.entryDate)} – ${formatEntryDate(`${entry.entryEndDate}T00:00:00Z`)}`
+  : formatEntryDate(entry.entryDate)
 
 const entryLabel = (entry: JournalEntry) =>
   entry.type === 'relationship'
@@ -178,7 +207,7 @@ function EntryPicker({
           {current ? (
             <>
               <span className="font-mono text-xs text-muted-foreground">
-                {formatEntryDate(current.entryDate)}
+                {entryDateLabel(current)}
               </span>
               {' — '}
               {entryLabel(current)}
@@ -225,7 +254,7 @@ function EntryPicker({
                   )}
                 >
                   <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                    {formatEntryDate(entry.entryDate)}
+                    {entryDateLabel(entry)}
                   </span>
                   <span className="truncate">{entryLabel(entry)}</span>
                 </button>
@@ -317,7 +346,7 @@ function DailyEditor({ entry }: { entry: JournalEntry }) {
   return (
     <EditorShell
       id={entry.id}
-      eyebrow={formatEntryDate(entry.entryDate)}
+      eyebrow={entryDateLabel(entry)}
       header={(
         <div className="flex items-center gap-2">
           <Sparkles className="dross-spin size-4 text-primary" aria-hidden="true" />
@@ -371,7 +400,7 @@ function RelationshipEditor({ entry }: { entry: JournalEntry }) {
   return (
     <EditorShell
       id={entry.id}
-      eyebrow={formatEntryDate(entry.entryDate)}
+      eyebrow={entryDateLabel(entry)}
       header={(
         <div className="flex min-w-0 items-center gap-2">
           <Sparkles className="dross-spin size-4 shrink-0 text-primary" aria-hidden="true" />

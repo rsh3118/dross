@@ -67,19 +67,28 @@ export async function listJournal() {
     .orderBy(desc(journalEntries.entryDate))
 }
 
-export async function createJournalEntry(rawType: JournalType) {
+export async function createJournalEntry(rawType: JournalType, startDate: string, endDate?: string) {
   const userId = await getUserId()
   const type = z.enum(['daily', 'relationship']).parse(rawType)
-  const [row] = await db
-    .insert(journalEntries)
-    .values({
+  const start = z.iso.date().parse(startDate)
+  const end = endDate ? z.iso.date().parse(endDate) : start
+  if (end < start) throw new Error('The end date must be on or after the start date.')
+  try {
+    const [row] = await db.insert(journalEntries).values({
       userId,
       type,
+      entryDate: new Date(`${start}T00:00:00.000Z`),
+      entryEndDate: end === start ? null : end,
       body: emptyBodyFor(type),
-    })
-    .returning()
-  revalidate()
-  return row
+    }).returning()
+    revalidate()
+    return row
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'cause' in error && typeof error.cause === 'object' && error.cause !== null && 'code' in error.cause && error.cause.code === '23P01') {
+      return { error: 'An entry of this type already covers one of those days.' } as const
+    }
+    throw error
+  }
 }
 
 export async function saveJournalEntry(id: number, raw: z.input<typeof savePatch>) {

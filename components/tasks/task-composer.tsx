@@ -406,7 +406,7 @@ export function TaskComposer({
             </Field>
 
             {hasProjects && (
-              <Field label="Project">
+              <Field label="Boulder or mountain">
                 <Select value={project || 'none'} onValueChange={(v) => setProject(!v || v === 'none' ? '' : v)}>
                   <SelectTrigger className={fieldCls}>
                     <SelectValue>
@@ -419,7 +419,7 @@ export function TaskComposer({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={GUESS}><GuessLabel /></SelectItem>
-                    <SelectItem value="none">No project</SelectItem>
+                    <SelectItem value="none">No association</SelectItem>
                     {projects.mountains.map((m) => (
                       <SelectItem key={`m-${m.id}`} value={`m-${m.id}`}>
                         <Mountain className="size-3.5 text-muted-foreground" /> {m.title}
@@ -455,7 +455,7 @@ export function TaskComposer({
 }
 
 function projectLabel(value: string, projects: ProjectOptions) {
-  if (!value || value === 'none') return <span className="text-muted-foreground">No project</span>
+  if (!value || value === 'none') return <span className="text-muted-foreground">No association</span>
   if (value.startsWith('m-')) {
     const m = projects.mountains.find((x) => `m-${x.id}` === value)
     return (

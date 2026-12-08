@@ -56,7 +56,7 @@ const GROUP_BYS: { key: GroupByKey; label: string }[] = [
   { key: 'group', label: 'Personal / Work' },
   { key: 'category', label: 'Category' },
   { key: 'recurrence', label: 'Recurrence' },
-  { key: 'project', label: 'Project' },
+  { key: 'project', label: 'Primary association' },
   { key: 'due', label: 'Due' },
 ]
 
@@ -93,11 +93,15 @@ export function TaskBoard({
   initialTasks,
   boulders = [],
   mountains = [],
+  boulderLinks = [],
+  mountainLinks = [],
   openId,
 }: {
   initialTasks: Task[]
   boulders?: Option[]
   mountains?: Option[]
+  boulderLinks?: { taskId: number; boulderId: number }[]
+  mountainLinks?: { taskId: number; mountainId: number }[]
   openId?: number
 }) {
   const router = useRouter()
@@ -168,14 +172,14 @@ export function TaskBoard({
     if (!project) return tasks
     if (project.startsWith('b-')) {
       const id = Number(project.slice(2))
-      return tasks.filter((t) => t.boulderId === id)
+      return tasks.filter((t) => boulderLinks.some(link => link.taskId === t.id && link.boulderId === id))
     }
     if (project.startsWith('m-')) {
       const id = Number(project.slice(2))
-      return tasks.filter((t) => t.mountainId === id)
+      return tasks.filter((t) => mountainLinks.some(link => link.taskId === t.id && link.mountainId === id))
     }
     return tasks
-  }, [tasks, project])
+  }, [tasks, project, boulderLinks, mountainLinks])
 
   const counts = useMemo(() => {
     const open = projectFiltered.filter((t) => !isClosed(t.status))
@@ -272,11 +276,11 @@ export function TaskBoard({
 
           {hasProjects && (
             <Select value={project || 'all'} onValueChange={(v) => setProject(v ?? 'all')}>
-              <SelectTrigger className="h-9 w-48 bg-card" aria-label="Filter by project">
-                <SelectValue placeholder="All projects" />
+              <SelectTrigger className="h-9 w-48 bg-card" aria-label="Filter by association">
+                <SelectValue placeholder="All associations" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All projects</SelectItem>
+                <SelectItem value="all">All associations</SelectItem>
                 {mountains.map((m) => (
                   <SelectItem key={`m-${m.id}`} value={`m-${m.id}`}>
                     <Mountain className="size-3.5 text-muted-foreground" /> {m.title}
@@ -404,14 +408,14 @@ function buildSections(list: Task[], view: ViewKey, by: GroupByKey, projectName:
       }
       case 'project': {
         if (t.boulderId) {
-          const label = projectName.get(`b-${t.boulderId}`) ?? `Project #${t.boulderId}`
+          const label = projectName.get(`b-${t.boulderId}`) ?? `Boulder #${t.boulderId}`
           return { key: `b-${t.boulderId}`, label, order: 1 }
         }
         if (t.mountainId) {
           const label = projectName.get(`m-${t.mountainId}`) ?? `Mountain #${t.mountainId}`
           return { key: `m-${t.mountainId}`, label, order: 1 }
         }
-        return { key: 'none', label: 'No project', order: 2 }
+        return { key: 'none', label: 'No association', order: 2 }
       }
       case 'due': {
         const d = dueLabel(t.dueAt)

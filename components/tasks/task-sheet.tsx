@@ -42,6 +42,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { urgencyBg } from '@/components/tasks/task-visuals'
+import { AssociationEditor } from '@/components/structure/association-editor'
 
 type BoulderOption = { id: number; title: string }
 
@@ -69,7 +70,6 @@ export function TaskSheet({
   const [category, setCategory] = useState<TaskCategory>('project')
   const [recurrence, setRecurrence] = useState<Recurrence>('none')
   const [recurrenceCount, setRecurrenceCount] = useState('7')
-  const [boulderId, setBoulderId] = useState<string>('none')
   const [today, setToday] = useState(false)
   const [thisWeek, setThisWeek] = useState(false)
   const [topItem, setTopItem] = useState(false)
@@ -101,9 +101,9 @@ export function TaskSheet({
     category,
     recurrence,
     recurrenceCount,
-    boulderId,
     today,
     thisWeek,
+    topItem,
     due,
     tags,
   }
@@ -120,7 +120,6 @@ export function TaskSheet({
     setCategory(task.category)
     setRecurrence(task.recurrence)
     setRecurrenceCount(String(task.recurrenceCount ?? 7))
-    setBoulderId(task.boulderId ? String(task.boulderId) : 'none')
     setToday(task.today)
     setThisWeek(task.thisWeek)
     setTopItem(task.topItem)
@@ -137,7 +136,6 @@ export function TaskSheet({
       category: task.category,
       recurrence: task.recurrence,
       recurrenceCount: String(task.recurrenceCount ?? 7),
-      boulderId: task.boulderId ? String(task.boulderId) : 'none',
       today: task.today,
       thisWeek: task.thisWeek,
       topItem: task.topItem,
@@ -152,6 +150,7 @@ export function TaskSheet({
       if (!task) return
       startTransition(async () => {
         setSaveState('saving')
+        try {
         await updateTask(task.id, {
           title,
           description: description || null,
@@ -163,7 +162,6 @@ export function TaskSheet({
           recurrence,
           recurrenceCount:
             recurrence === 'days' || recurrence === 'weeks' ? Number(recurrenceCount) || 7 : null,
-          boulderId: boulderId === 'none' ? null : Number(boulderId),
           today,
           thisWeek,
           topItem,
@@ -175,10 +173,14 @@ export function TaskSheet({
         })
         cleanRef.current = snap
         setSaveState('saved')
+        } catch {
+          setSaveState('idle')
+          toast.error('Could not save task')
+        }
       })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [task, title, description, status, priority, type, group, category, recurrence, recurrenceCount, boulderId, today, thisWeek, topItem, due, tags],
+    [task, title, description, status, priority, type, group, category, recurrence, recurrenceCount, today, thisWeek, topItem, due, tags],
   )
 
   // Debounced autosave: persist ~700ms after the last edit, but never when the
@@ -327,19 +329,9 @@ export function TaskSheet({
                 />
               </div>
             )}
-            <div className="flex flex-col gap-2">
-              <Label>Project</Label>
-              <Select value={boulderId} onValueChange={(v) => setBoulderId(v ?? 'none')}>
-                <SelectTrigger className={triggerCls}><SelectValue placeholder="None" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No project</SelectItem>
-                  {boulders.map((b) => (
-                    <SelectItem key={b.id} value={String(b.id)}>{b.title}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
           </div>
+
+          <AssociationEditor type="task" id={task.id} />
 
           <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2.5">
             <div className="flex items-center gap-2">

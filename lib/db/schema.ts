@@ -1,5 +1,6 @@
 import {
   boolean,
+  date,
   index,
   integer,
   jsonb,
@@ -174,6 +175,14 @@ export const tasks = pgTable('tasks', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+export const taskStatusHistory = pgTable('task_status_history', {
+  id: serial('id').primaryKey(),
+  userId: text('userId').notNull(),
+  taskId: integer('task_id').notNull(),
+  status: text('status').$type<TaskStatus>().notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const taskComments = pgTable(
   'task_comments',
   {
@@ -223,7 +232,8 @@ export const taskSubtasks = pgTable(
 )
 
 // Mountains = long-range objectives (Notion "Mountains ⛰️" / 2026 Goals).
-export type StructureStatus = 'active' | 'done' | 'someday'
+export type StructureStatus = 'active' | 'done' | 'someday' | 'todo' | 'in_progress' | 'paused'
+export type StructurePriority = 'critical' | 'high' | 'medium' | 'low'
 export type MountainArea =
   | 'body'
   | 'career'
@@ -240,6 +250,10 @@ export const mountains = pgTable('mountains', {
   description: text('description'),
   area: text('area').$type<MountainArea>().notNull().default('other'),
   status: text('status').$type<StructureStatus>().notNull().default('active'),
+  priority: text('priority').$type<StructurePriority>().notNull().default('medium'),
+  group: text('planning_group').$type<TaskGroup>().notNull().default('work'),
+  dueAt: timestamp('due_at', { withTimezone: true }),
+  tags: text('tags').array().notNull().default([]),
   progress: integer('progress').notNull().default(0),
   archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -254,9 +268,40 @@ export const boulders = pgTable('boulders', {
   description: text('description'),
   mountainId: integer('mountain_id'),
   status: text('status').$type<StructureStatus>().notNull().default('active'),
+  priority: text('priority').$type<StructurePriority>().notNull().default('medium'),
+  group: text('planning_group').$type<TaskGroup>().notNull().default('work'),
+  dueAt: timestamp('due_at', { withTimezone: true }),
+  tags: text('tags').array().notNull().default([]),
   archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const taskBoulders = pgTable('task_boulders', {
+  userId: text('userId').notNull(),
+  taskId: integer('task_id').notNull(),
+  boulderId: integer('boulder_id').notNull(),
+})
+
+export const taskMountains = pgTable('task_mountains', {
+  userId: text('userId').notNull(),
+  taskId: integer('task_id').notNull(),
+  mountainId: integer('mountain_id').notNull(),
+})
+
+export const boulderMountains = pgTable('boulder_mountains', {
+  userId: text('userId').notNull(),
+  boulderId: integer('boulder_id').notNull(),
+  mountainId: integer('mountain_id').notNull(),
+})
+
+export const structureComments = pgTable('structure_comments', {
+  id: serial('id').primaryKey(),
+  userId: text('userId').notNull(),
+  entityType: text('entity_type').$type<'mountain' | 'boulder'>().notNull(),
+  entityId: integer('entity_id').notNull(),
+  content: text('content').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
 export type WikiSource = { title: string; url: string; note?: string }
@@ -503,6 +548,7 @@ export const journalEntries = pgTable('journal_entries', {
   type: text('type').$type<JournalType>().notNull(),
   title: text('title'),
   entryDate: timestamp('entry_date', { withTimezone: true }).notNull().defaultNow(),
+  entryEndDate: date('entry_end_date'),
   // Daily: the "how did the day go?" short answer. Relationship: unused.
   summary: text('summary'),
   body: jsonb('body').$type<JournalBody>().notNull().default({} as unknown as JournalBody),
