@@ -13,6 +13,7 @@ function BackfillTask({ entryId, start, end, list, update }: { entryId: number; 
   const [day, setDay] = useState(start)
   const [title, setTitle] = useState('')
   const [pending, startTransition] = useTransition()
+  const addDisabled = pending || !title.trim() || day < start || day > end
 
   function add() {
     startTransition(async () => {
@@ -31,9 +32,15 @@ function BackfillTask({ entryId, start, end, list, update }: { entryId: number; 
     <div className="mt-4 flex flex-col gap-3 border-t border-primary/15 pt-4">
       <h4 className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">Backfill a task</h4>
       <div className="flex flex-wrap items-end gap-2">
-        <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">Task title<Input maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+        <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">Task title<Input maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            if (!addDisabled) add()
+          }
+        }} /></label>
         <label className="flex flex-col gap-1 text-sm">{list === 'overdue' ? 'Due day' : 'Day'}<Input type="date" min={start} max={end} value={day} onChange={(event) => setDay(event.target.value)} /></label>
-        <Button type="button" variant="outline" disabled={pending || !title.trim() || day < start || day > end} onClick={add}>Add {list === 'done' ? 'completed' : list === 'overdue' ? 'overdue' : ''} task</Button>
+        <Button type="button" variant="outline" disabled={addDisabled} onClick={add}>Add {list === 'done' ? 'completed' : list === 'overdue' ? 'overdue' : ''} task</Button>
       </div>
     </div>
   )
