@@ -9,20 +9,19 @@ import type { JournalEntry } from '@/lib/db/schema'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
-export function JournalTasks({ entry }: { entry: JournalEntry }) {
-  const start = new Date(entry.entryDate).toISOString().slice(0, 10)
-  const end = entry.entryEndDate ?? start
+type TaskList = 'added' | 'done' | 'overdue'
+
+function BackfillTask({ entryId, start, end, list, refresh }: { entryId: number; start: string; end: string; list: TaskList; refresh: () => Promise<unknown> }) {
   const [day, setDay] = useState(start)
   const [title, setTitle] = useState('')
   const [pending, startTransition] = useTransition()
-  const { data, error, mutate } = useSWR(['journal-tasks', entry.id], () => listJournalTasks(entry.id))
 
-  function add(list: 'added' | 'done') {
+  function add() {
     startTransition(async () => {
       try {
-        await addJournalTask({ entryId: entry.id, title, day, list })
+        await addJournalTask({ entryId, title, day, list })
         setTitle('')
-        await mutate()
+        await refresh()
         toast.success('Task added')
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Could not add task')
@@ -31,18 +30,35 @@ export function JournalTasks({ entry }: { entry: JournalEntry }) {
   }
 
   return (
+    <div className="mt-4 flex flex-col gap-3 border-t border-primary/15 pt-4">
+      <h3 className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">Backfill a task</h3>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">Task title<Input maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+        <label className="flex flex-col gap-1 text-sm">{list === 'overdue' ? 'Due day' : 'Day'}<Input type="date" min={start} max={end} value={day} onChange={(event) => setDay(event.target.value)} /></label>
+        <Button type="button" variant="outline" disabled={pending || !title.trim() || day < start || day > end} onClick={add}>Add {list === 'done' ? 'completed' : list === 'overdue' ? 'overdue' : ''} task</Button>
+      </div>
+    </div>
+  )
+}
+
+export function JournalTasks({ entry }: { entry: JournalEntry }) {
+  const start = new Date(entry.entryDate).toISOString().slice(0, 10)
+  const end = entry.entryEndDate ?? start
+  const { data, error, mutate } = useSWR(['journal-tasks', entry.id], () => listJournalTasks(entry.id))
+
+  return (
     <section aria-labelledby={`journal-tasks-${entry.id}`} className="flex flex-col gap-5 rounded-lg border border-primary/20 bg-journal-1 p-4 md:p-6">
       <div className="flex flex-col gap-1">
         <h2 id={`journal-tasks-${entry.id}`} className="text-lg font-semibold tracking-tight">Tasks in this period</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">Dates use UTC. Overdue is based on recorded status at the end of the range; older task history may be incomplete.</p>
+        <p className="text-sm leading-relaxed text-muted-foreground">Dates use UTC. Overdue shows tasks due during this period that were still open at the end; older task history may be incomplete.</p>
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">Could not load tasks.</p> : !data ? <p className="text-sm text-muted-foreground">Loading tasks…</p> : (
         <div className="flex flex-col gap-3 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
           {([
-            ['Done', data.done, 'bg-journal-3'],
-            ['Added', data.added, 'bg-journal-4'],
-            ['Overdue', data.overdue, 'bg-journal-5'],
-          ] as const).map(([label, items, surface]) => (
+            ['Done', data.done, 'bg-journal-3', 'done'],
+            ['Added', data.added, 'bg-journal-4', 'added'],
+            ['Overdue', data.overdue, 'bg-journal-5', 'overdue'],
+          ] as const).map(([label, items, surface, list]) => (
             <details key={label} className={`group rounded-md border border-primary/15 ${surface}`}>
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-md p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                 <span className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">{label} <span className="tabular-nums">({items.length})</span></span>
@@ -59,20 +75,12 @@ export function JournalTasks({ entry }: { entry: JournalEntry }) {
                     ))}
                   </ul>
                 ) : <p className="text-sm text-muted-foreground">No tasks recorded.</p>}
+                <BackfillTask entryId={entry.id} start={start} end={end} list={list} refresh={mutate} />
               </div>
             </details>
           ))}
         </div>
       )}
-      <div className="flex flex-col gap-3 rounded-md border border-primary/15 bg-journal-2 p-4">
-        <h3 className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">Backfill a task</h3>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">Task title<Input maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-          <label className="flex flex-col gap-1 text-sm">Day<Input type="date" min={start} max={end} value={day} onChange={(event) => setDay(event.target.value)} /></label>
-          <Button type="button" variant="outline" disabled={pending || !title.trim()} onClick={() => add('added')}>Add task</Button>
-          <Button type="button" disabled={pending || !title.trim()} onClick={() => add('done')}>Add completed</Button>
-        </div>
-      </div>
     </section>
   )
 }

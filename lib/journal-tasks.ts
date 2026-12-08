@@ -27,7 +27,7 @@ export async function getJournalTaskLists(userId: string, entryId: number) {
       select 1 from ${taskStatusHistory} h where h.task_id = ${tasks.id} and h."userId" = ${userId}
       and h.status = 'done' and h.occurred_at >= ${start} and h.occurred_at < ${end}
     )`)),
-    db.select(selection).from(tasks).where(and(owned, lt(tasks.createdAt, end), lt(tasks.dueAt, end), sql`(
+    db.select(selection).from(tasks).where(and(owned, lt(tasks.createdAt, end), gte(tasks.dueAt, start), lt(tasks.dueAt, end), sql`(
       select h.status from ${taskStatusHistory} h where h.task_id = ${tasks.id} and h."userId" = ${userId}
       and h.occurred_at < ${end} order by h.occurred_at desc, h.id desc limit 1
     ) in ('not_started', 'doing')`)),
@@ -35,11 +35,11 @@ export async function getJournalTaskLists(userId: string, entryId: number) {
   return { added, done, overdue }
 }
 
-export async function createJournalTask(userId: string, raw: { entryId: number; title: string; day: string; list: 'added' | 'done' }) {
-  const data = z.object({ entryId: z.number().int().positive(), title: z.string().trim().min(1).max(200), day: z.iso.date(), list: z.enum(['added', 'done']) }).parse(raw)
+export async function createJournalTask(userId: string, raw: { entryId: number; title: string; day: string; list: 'added' | 'done' | 'overdue' }) {
+  const data = z.object({ entryId: z.number().int().positive(), title: z.string().trim().min(1).max(200), day: z.iso.date(), list: z.enum(['added', 'done', 'overdue']) }).parse(raw)
   const { startDay, endDay } = await getEntry(userId, data.entryId)
   if (data.day < startDay || data.day > endDay) throw new Error('Choose a day within the journal entry range.')
   const createdAt = new Date(`${data.day}T12:00:00.000Z`)
-  const [task] = await db.insert(tasks).values({ userId, title: data.title, status: data.list === 'done' ? 'done' : 'not_started', createdAt, updatedAt: createdAt, dueAt: null }).returning()
+  const [task] = await db.insert(tasks).values({ userId, title: data.title, status: data.list === 'done' ? 'done' : 'not_started', createdAt, updatedAt: createdAt, dueAt: data.list === 'overdue' ? createdAt : null }).returning()
   return task
 }

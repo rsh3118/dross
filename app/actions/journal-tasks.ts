@@ -8,7 +8,7 @@ export async function listJournalTasks(entryId: number) {
   return getJournalTaskLists(await getUserId(), entryId)
 }
 
-export async function addJournalTask(data: { entryId: number; title: string; day: string; list: 'added' | 'done' }) {
+export async function addJournalTask(data: { entryId: number; title: string; day: string; list: 'added' | 'done' | 'overdue' }) {
   const task = await createJournalTask(await getUserId(), data)
   revalidatePath('/journal')
   revalidatePath('/tasks')
