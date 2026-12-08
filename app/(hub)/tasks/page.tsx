@@ -24,7 +24,7 @@ export default async function TasksPage({
         description="Type to add, or open Defaults for the full card. Tokens: #tag · !urgent/!necessary/!important · ~errand/~focus/~deep · @tomorrow · *today · ?research."
       />
       <Suspense fallback={<div className="h-40 rounded-lg border bg-card" />}>
-        <TaskBoard initialTasks={tasks} boulders={boulders} mountains={mountains} openId={openId} />
+        <TaskBoard initialTasks={tasks} boulders={boulders} mountains={mountains} boulderLinks={structure.taskLinks} mountainLinks={structure.taskMountainLinks} openId={openId} />
       </Suspense>
     </div>
   )

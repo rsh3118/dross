@@ -8,6 +8,7 @@ import {
   amazonImportJobs,
   amazonPurchases,
   boulders,
+  boulderMountains,
   capturedTasks,
   dossierComments,
   dossierHistory,
@@ -23,6 +24,8 @@ import {
   recordings,
   settings,
   structureComments,
+  taskBoulders,
+  taskMountains,
   taskComments,
   taskSubtasks,
   tasks,
@@ -37,6 +40,7 @@ import { requireApiUser } from '@/lib/api-auth'
 import { createWikiPage, updateWikiPage } from '@/lib/wiki'
 import { emptyBodyFor } from '@/lib/journal'
 import { createJournalTask, getJournalTaskLists } from '@/lib/journal-tasks'
+import { associationInput, getPlanningAssociations, setPlanningAssociations } from '@/lib/planning-associations'
 import { resolveCaptured } from '@/lib/ambient-process'
 import { enqueueCodeChange, enqueueHousekeeping, enqueueNewsletter, enqueueNotify, enqueueResearch } from '@/lib/agents/enqueue'
 import { defaultDueAt, habitOnComplete, habitOnUncomplete, isHabit, periodKeyFor } from '@/lib/tasks'
@@ -108,6 +112,8 @@ const tools = [
   { name: 'restore_wiki_revision', description: 'Restore a selected revision as a new revision of its wiki page.', inputSchema: { type: 'object', required: ['pageId', 'revisionId'], properties: { pageId: { type: 'integer', minimum: 1 }, revisionId: { type: 'integer', minimum: 1 } } } },
   { name: 'run_agent', description: 'Start one of your scheduled agents now. Code-change runs can create a pull request; research requires a topic.', inputSchema: { type: 'object', required: ['agent'], properties: { agent: { type: 'string', enum: ['research', 'housekeeping', 'newsletter', 'notify', 'code'] }, topic: { type: 'string', minLength: 3, maxLength: 2000 } } } },
   { name: 'list_structure', description: 'List active mountains, boulders, and their linked task summaries.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'get_planning_associations', description: 'Read all boulder and mountain associations of an owned task or boulder.', inputSchema: { type: 'object', required: ['type', 'id'], properties: { type: { type: 'string', enum: ['task', 'boulder'] }, id: { type: 'integer', minimum: 1 } } } },
+  { name: 'set_planning_associations', description: 'Replace the specified boulder and/or mountain associations for an owned task or boulder. Omit an array to leave it unchanged; use an empty array to clear it.', inputSchema: { type: 'object', required: ['type', 'id'], properties: { type: { type: 'string', enum: ['task', 'boulder'] }, id: { type: 'integer', minimum: 1 }, boulderIds: { type: 'array', maxItems: 100, uniqueItems: true, items: { type: 'integer', minimum: 1 } }, mountainIds: { type: 'array', maxItems: 100, uniqueItems: true, items: { type: 'integer', minimum: 1 } } } } },
   { name: 'update_structure_details', description: 'Update the status, priority, group, due date, tags, title, or description of a mountain or boulder.', inputSchema: { type: 'object', required: ['type', 'id'], properties: { type: { type: 'string', enum: ['mountain', 'boulder'] }, id: { type: 'integer', minimum: 1 }, title: { type: 'string', minLength: 1, maxLength: 160 }, description: { type: ['string', 'null'], maxLength: 2000 }, status: { type: 'string', enum: ['todo', 'in_progress', 'paused', 'done'] }, priority: { type: 'string', enum: ['critical', 'high', 'medium', 'low'] }, group: { type: 'string', enum: ['work', 'personal'] }, dueAt: { type: ['string', 'null'], format: 'date-time' }, tags: { type: 'array', maxItems: 12, items: { type: 'string', minLength: 1, maxLength: 32 } } } } },
   { name: 'list_structure_comments', description: 'List comments on an owned mountain or boulder.', inputSchema: { type: 'object', required: ['type', 'id'], properties: { type: { type: 'string', enum: ['mountain', 'boulder'] }, id: { type: 'integer', minimum: 1 } } } },
   { name: 'add_structure_comment', description: 'Add a comment to an owned mountain or boulder.', inputSchema: { type: 'object', required: ['type', 'id', 'content'], properties: { type: { type: 'string', enum: ['mountain', 'boulder'] }, id: { type: 'integer', minimum: 1 }, content: { type: 'string', minLength: 1, maxLength: 4000 } } } },
@@ -279,7 +285,7 @@ export async function POST(request: Request) {
 
   const name = body.params?.name
   const args = body.params?.arguments ?? {}
-  const requiredScope = name === 'get_database_schema' ? 'mcp:schema' : ['list_tasks', 'list_task_comments', 'list_wiki_pages', 'get_wiki_page', 'list_journal_entries', 'list_journal_tasks', 'list_dossier_people', 'get_dossier_person', 'list_dossier_comments', 'list_structure', 'list_structure_comments', 'list_interests', 'list_notifications', 'list_agent_runs', 'list_captured_tasks', 'list_proposals', 'list_newsletters', 'list_purchases', 'get_app_preferences', 'list_recordings', 'list_task_subtasks', 'list_wiki_revisions', 'search_dross', 'get_agent_run'].includes(name) ? 'mcp:read' : ['import_amazon_purchases', 'update_app_preferences', 'resolve_captured_task', 'resolve_all_captured_tasks', 'resolve_proposal', 'mark_all_notifications_read', 'run_agent', 'archive_wiki_page', 'restore_wiki_revision', 'set_task_status', 'archive_task', 'delete_task', 'research_task', 'create_task_subtask', 'update_task_subtask', 'complete_task_subtask', 'delete_task_subtask', 'create_task', 'update_task', 'add_task_comment', 'create_wiki_page', 'update_wiki_page', 'create_journal_entry', 'update_journal_entry', 'archive_journal_entry', 'create_journal_task', 'create_dossier_person', 'update_dossier_person', 'delete_dossier_person', 'create_dossier_history', 'delete_dossier_history', 'create_dossier_reflection', 'delete_dossier_reflection', 'create_mountain', 'update_mountain', 'update_structure_details', 'add_structure_comment', 'archive_mountain', 'create_boulder', 'update_boulder', 'archive_boulder', 'add_interest', 'remove_interest', 'mark_notification_read'].includes(name) ? 'mcp:write' : null
+  const requiredScope = name === 'get_database_schema' ? 'mcp:schema' : ['list_tasks', 'list_task_comments', 'list_wiki_pages', 'get_wiki_page', 'list_journal_entries', 'list_journal_tasks', 'list_dossier_people', 'get_dossier_person', 'list_dossier_comments', 'list_structure', 'get_planning_associations', 'list_structure_comments', 'list_interests', 'list_notifications', 'list_agent_runs', 'list_captured_tasks', 'list_proposals', 'list_newsletters', 'list_purchases', 'get_app_preferences', 'list_recordings', 'list_task_subtasks', 'list_wiki_revisions', 'search_dross', 'get_agent_run'].includes(name) ? 'mcp:read' : ['import_amazon_purchases', 'update_app_preferences', 'resolve_captured_task', 'resolve_all_captured_tasks', 'resolve_proposal', 'mark_all_notifications_read', 'run_agent', 'archive_wiki_page', 'restore_wiki_revision', 'set_task_status', 'archive_task', 'delete_task', 'research_task', 'create_task_subtask', 'update_task_subtask', 'complete_task_subtask', 'delete_task_subtask', 'create_task', 'update_task', 'add_task_comment', 'create_wiki_page', 'update_wiki_page', 'create_journal_entry', 'update_journal_entry', 'archive_journal_entry', 'create_journal_task', 'create_dossier_person', 'update_dossier_person', 'delete_dossier_person', 'create_dossier_history', 'delete_dossier_history', 'create_dossier_reflection', 'delete_dossier_reflection', 'create_mountain', 'update_mountain', 'update_structure_details', 'add_structure_comment', 'set_planning_associations', 'archive_mountain', 'create_boulder', 'update_boulder', 'archive_boulder', 'add_interest', 'remove_interest', 'mark_notification_read'].includes(name) ? 'mcp:write' : null
   if (!requiredScope) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Unknown tool' } })
 
   let user: { id: string }
@@ -312,6 +318,7 @@ export async function POST(request: Request) {
     const bounded = recurrence === 'days' || recurrence === 'weeks'
     const urgency = data.urgency ?? (data.topItem ? 'top' : data.today ? 'today' : data.thisWeek ? 'week' : 'backlog')
     const [task] = await db.insert(tasks).values({ userId: user.id, title: data.title, description: data.description ?? null, status: data.status ?? 'not_started', priority: data.priority ?? 'normal', type: data.type ?? 'task', group, category: data.category ?? (group === 'personal' ? 'self' : 'project'), size: data.size ?? 'stone', urgency, topItem: urgency === 'top', today: urgency === 'today', thisWeek: urgency === 'week', recurrence, recurrenceCount: bounded ? (data.recurrenceCount ?? 7) : null, recurrenceRemaining: bounded ? (data.recurrenceCount ?? 7) : null, lastPeriodKey: recurrence === 'none' ? null : periodKeyFor(recurrence), boulderId: data.boulderId ?? null, mountainId: data.mountainId ?? null, dueAt: data.dueAt ? new Date(data.dueAt) : defaultDueAt(), tags: data.tags ?? [], isResearch: data.isResearch ?? false }).returning()
+    if (data.boulderId || data.mountainId) await setPlanningAssociations(user.id, { type: 'task', id: task.id, ...(data.boulderId && { boulderIds: [data.boulderId] }), ...(data.mountainId && { mountainIds: [data.mountainId] }) })
     if (task.isResearch) await enqueueResearch({ userId: user.id, taskId: task.id, topic: task.title, trigger: 'manual' })
     value = task
   } else if (name === 'update_task') {
@@ -338,6 +345,7 @@ export async function POST(request: Request) {
       }
     }
     const [task] = await db.update(tasks).set({ ...(data.title !== undefined ? { title: data.title } : {}), ...(data.description !== undefined ? { description: data.description } : {}), ...statusPatch, ...(data.priority !== undefined ? { priority: data.priority } : {}), ...(data.type !== undefined ? { type: data.type } : {}), ...(data.group !== undefined ? { group: data.group } : {}), ...(data.category !== undefined ? { category: data.category } : {}), ...(data.size !== undefined ? { size: data.size } : {}), ...(urgency ? { urgency, topItem: urgency === 'top', today: urgency === 'today', thisWeek: urgency === 'week' } : {}), ...(recurrence !== undefined ? { recurrence, recurrenceCount: recurrence === 'days' || recurrence === 'weeks' ? (data.recurrenceCount ?? 7) : null, recurrenceRemaining: recurrence === 'days' || recurrence === 'weeks' ? (data.recurrenceCount ?? 7) : null, lastPeriodKey: recurrence === 'none' ? null : periodKeyFor(recurrence) } : {}), ...(data.recurrenceCount !== undefined && recurrence === undefined ? { recurrenceCount: data.recurrenceCount, recurrenceRemaining: data.recurrenceCount } : {}), ...(data.boulderId !== undefined ? { boulderId: data.boulderId } : {}), ...(data.mountainId !== undefined ? { mountainId: data.mountainId } : {}), ...(data.dueAt !== undefined ? { dueAt: data.dueAt ? new Date(data.dueAt) : null } : {}), ...(data.tags !== undefined ? { tags: data.tags } : {}), ...(data.isResearch !== undefined ? { isResearch: data.isResearch } : {}), updatedAt: new Date() }).where(and(eq(tasks.id, args.id), eq(tasks.userId, user.id))).returning()
+    if (task && (data.boulderId !== undefined || data.mountainId !== undefined)) await setPlanningAssociations(user.id, { type: 'task', id: task.id, ...(data.boulderId !== undefined && { boulderIds: data.boulderId ? [data.boulderId] : [] }), ...(data.mountainId !== undefined && { mountainIds: data.mountainId ? [data.mountainId] : [] }) })
     if (task && data.isResearch) await enqueueResearch({ userId: user.id, taskId: task.id, topic: task.title, trigger: 'manual' })
     value = task ?? { error: 'Task not found' }
   } else if (name === 'list_task_comments') {
@@ -384,6 +392,8 @@ export async function POST(request: Request) {
       if (!row) return { error: 'Task not found' }
       await tx.delete(taskComments).where(and(eq(taskComments.taskId, row.id), eq(taskComments.userId, user.id)))
       await tx.delete(taskSubtasks).where(and(eq(taskSubtasks.taskId, row.id), eq(taskSubtasks.userId, user.id)))
+      await tx.delete(taskBoulders).where(and(eq(taskBoulders.taskId, row.id), eq(taskBoulders.userId, user.id)))
+      await tx.delete(taskMountains).where(and(eq(taskMountains.taskId, row.id), eq(taskMountains.userId, user.id)))
       await tx.delete(tasks).where(and(eq(tasks.id, row.id), eq(tasks.userId, user.id)))
       return { deleted: true, id: row.id }
     })
@@ -795,13 +805,24 @@ export async function POST(request: Request) {
       const [row] = await db.update(table).set(patch).where(and(eq(table.id, data.id), eq(table.userId, user.id), isNull(table.archivedAt))).returning()
       value = row ?? { error: 'Item not found' }
     }
+  } else if (name === 'get_planning_associations' || name === 'set_planning_associations') {
+    const parsed = associationInput.safeParse(args)
+    if (!parsed.success || (name === 'set_planning_associations' && parsed.data.boulderIds === undefined && parsed.data.mountainIds === undefined)) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid association fields' } })
+    try {
+      value = name === 'get_planning_associations' ? await getPlanningAssociations(user.id, parsed.data.type, parsed.data.id) : await setPlanningAssociations(user.id, parsed.data)
+    } catch {
+      value = { error: 'Item or association not found' }
+    }
   } else if (name === 'list_structure') {
-    const [activeMountains, activeBoulders, taskSummaries] = await Promise.all([
+    const [activeMountains, activeBoulders, taskSummaries, boulderLinks, taskBoulderLinks, taskMountainLinks] = await Promise.all([
       db.select().from(mountains).where(and(eq(mountains.userId, user.id), isNull(mountains.archivedAt))).orderBy(desc(mountains.createdAt)),
       db.select().from(boulders).where(and(eq(boulders.userId, user.id), isNull(boulders.archivedAt))).orderBy(desc(boulders.createdAt)),
       db.select({ id: tasks.id, title: tasks.title, status: tasks.status, mountainId: tasks.mountainId, boulderId: tasks.boulderId }).from(tasks).where(and(eq(tasks.userId, user.id), isNull(tasks.archivedAt))).limit(500),
+      db.select().from(boulderMountains).where(eq(boulderMountains.userId, user.id)),
+      db.select().from(taskBoulders).where(eq(taskBoulders.userId, user.id)),
+      db.select().from(taskMountains).where(eq(taskMountains.userId, user.id)),
     ])
-    value = { mountains: activeMountains, boulders: activeBoulders, tasks: taskSummaries }
+    value = { mountains: activeMountains, boulders: activeBoulders, tasks: taskSummaries, boulderLinks, taskBoulderLinks, taskMountainLinks }
   } else if (name === 'create_mountain') {
     if (typeof args.title !== 'string' || !args.title.trim() || args.title.trim().length > 160 || (args.description !== undefined && args.description !== null && (typeof args.description !== 'string' || args.description.length > 2000)) || (args.area !== undefined && !['body', 'career', 'relationships', 'mind', 'finance', 'lifestyle', 'other'].includes(args.area)) || (args.status !== undefined && !['active', 'done', 'someday'].includes(args.status)) || (args.progress !== undefined && (!Number.isSafeInteger(args.progress) || args.progress < 0 || args.progress > 100))) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid mountain fields' } })
     const [row] = await db.insert(mountains).values({ userId: user.id, title: args.title.trim(), description: args.description ?? null, area: args.area ?? 'other', status: args.status ?? 'active', progress: args.progress ?? 0 }).returning()
@@ -823,11 +844,13 @@ export async function POST(request: Request) {
     if (typeof args.title !== 'string' || !args.title.trim() || args.title.trim().length > 160 || (args.description !== undefined && args.description !== null && (typeof args.description !== 'string' || args.description.length > 2000)) || (args.mountainId !== undefined && args.mountainId !== null && (!Number.isSafeInteger(args.mountainId) || args.mountainId < 1)) || (args.status !== undefined && !['active', 'done', 'someday'].includes(args.status))) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid boulder fields' } })
     if (args.mountainId) { const [parent] = await db.select({ id: mountains.id }).from(mountains).where(and(eq(mountains.id, args.mountainId), eq(mountains.userId, user.id), isNull(mountains.archivedAt))).limit(1); if (!parent) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Mountain not found' } }) }
     const [row] = await db.insert(boulders).values({ userId: user.id, title: args.title.trim(), description: args.description ?? null, mountainId: args.mountainId ?? null, status: args.status ?? 'active' }).returning()
+    if (args.mountainId) await setPlanningAssociations(user.id, { type: 'boulder', id: row.id, mountainIds: [args.mountainId] })
     value = row
   } else if (name === 'update_boulder') {
     if (!Number.isSafeInteger(args.id) || args.id < 1 || !['title', 'description', 'mountainId', 'status'].some((key) => args[key] !== undefined) || (args.title !== undefined && (typeof args.title !== 'string' || !args.title.trim() || args.title.trim().length > 160)) || (args.description !== undefined && args.description !== null && (typeof args.description !== 'string' || args.description.length > 2000)) || (args.mountainId !== undefined && args.mountainId !== null && (!Number.isSafeInteger(args.mountainId) || args.mountainId < 1)) || (args.status !== undefined && !['active', 'done', 'someday'].includes(args.status))) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid boulder fields' } })
     if (args.mountainId) { const [parent] = await db.select({ id: mountains.id }).from(mountains).where(and(eq(mountains.id, args.mountainId), eq(mountains.userId, user.id), isNull(mountains.archivedAt))).limit(1); if (!parent) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Mountain not found' } }) }
     const [row] = await db.update(boulders).set({ ...(args.title !== undefined ? { title: args.title.trim() } : {}), ...(args.description !== undefined ? { description: args.description } : {}), ...(args.mountainId !== undefined ? { mountainId: args.mountainId } : {}), ...(args.status !== undefined ? { status: args.status } : {}), updatedAt: new Date() }).where(and(eq(boulders.id, args.id), eq(boulders.userId, user.id), isNull(boulders.archivedAt))).returning()
+    if (row && args.mountainId !== undefined) await setPlanningAssociations(user.id, { type: 'boulder', id: row.id, mountainIds: args.mountainId ? [args.mountainId] : [] })
     value = row ?? { error: 'Boulder not found' }
   } else if (name === 'archive_boulder') {
     if (!Number.isSafeInteger(args.id) || args.id < 1) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid boulder ID' } })

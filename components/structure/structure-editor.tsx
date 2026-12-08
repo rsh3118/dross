@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { AssociationEditor } from '@/components/structure/association-editor'
 
 export function StructureEditor({ item, type }: { item: Mountain | Boulder; type: 'mountain' | 'boulder' }) {
   const [open, setOpen] = useState(false)
@@ -67,6 +68,7 @@ export function StructureEditor({ item, type }: { item: Mountain | Boulder; type
           </div>
           <div className="flex flex-col gap-2"><Label htmlFor={`${type}-${item.id}-tags`}>Tags</Label><Input id={`${type}-${item.id}-tags`} value={tags} onChange={event => setTags(event.target.value)} placeholder="Separate tags with commas" /></div>
           <Button onClick={save} disabled={pending || !title.trim()}>Save changes</Button>
+          {type === 'boulder' && <AssociationEditor type="boulder" id={item.id} />}
           <section className="flex flex-col gap-3" aria-label="Comments">
             <h3 className="text-sm font-semibold">Comments</h3>
             {error ? <p className="text-sm text-destructive">Could not load comments.</p> : !comments ? <p className="text-sm text-muted-foreground">Loading comments…</p> : comments.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : <ol className="flex flex-col gap-2">{comments.map(entry => <li key={entry.id} className="rounded-md border p-3"><time className="text-xs text-muted-foreground" dateTime={new Date(entry.createdAt).toISOString()}>{new Date(entry.createdAt).toLocaleString()}</time><p className="whitespace-pre-wrap text-sm">{entry.content}</p></li>)}</ol>}

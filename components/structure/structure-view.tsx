@@ -32,8 +32,8 @@ type TaskLite = { id: number; boulderId: number | null; status: string }
 
 const AREA_LABEL = Object.fromEntries(MOUNTAIN_AREAS.map((a) => [a.value, a.label]))
 
-function counts(tasks: TaskLite[], boulderId: number) {
-  const mine = tasks.filter((t) => t.boulderId === boulderId)
+function counts(tasks: TaskLite[], boulderId: number, taskLinks: { taskId: number; boulderId: number }[]) {
+  const mine = tasks.filter((t) => taskLinks.some(link => link.taskId === t.id && link.boulderId === boulderId))
   const open = mine.filter((t) => t.status !== 'done' && t.status !== 'skipped').length
   return { open, total: mine.length }
 }
@@ -42,20 +42,28 @@ export function StructureView({
   mountains,
   boulders,
   tasks,
+  boulderLinks,
+  taskLinks,
 }: {
   mountains: Mountain[]
   boulders: Boulder[]
   tasks: TaskLite[]
+  boulderLinks: { boulderId: number; mountainId: number }[]
+  taskLinks: { taskId: number; boulderId: number }[]
 }) {
   const bouldersByMountain = useMemo(() => {
     const map = new Map<number | 'none', Boulder[]>()
+    const activeMountains = new Set(mountains.map(m => m.id))
     for (const b of boulders) {
-      const key = b.mountainId ?? 'none'
-      if (!map.has(key)) map.set(key, [])
-      map.get(key)!.push(b)
+      const links = boulderLinks.filter(link => link.boulderId === b.id && activeMountains.has(link.mountainId))
+      const keys: (number | 'none')[] = links.length ? links.map(link => link.mountainId) : ['none']
+      for (const key of keys) {
+        if (!map.has(key)) map.set(key, [])
+        map.get(key)!.push(b)
+      }
     }
     return map
-  }, [boulders])
+  }, [boulders, boulderLinks, mountains])
 
   const unassigned = bouldersByMountain.get('none') ?? []
 
@@ -82,6 +90,7 @@ export function StructureView({
             mountain={m}
             boulders={bouldersByMountain.get(m.id) ?? []}
             tasks={tasks}
+            taskLinks={taskLinks}
           />
         ))}
       </div>
@@ -93,7 +102,7 @@ export function StructureView({
           </h2>
           <div className="rounded-lg border bg-card divide-y">
             {unassigned.map((b) => (
-              <BoulderRow key={b.id} boulder={b} tasks={tasks} />
+              <BoulderRow key={b.id} boulder={b} tasks={tasks} taskLinks={taskLinks} />
             ))}
           </div>
         </section>
@@ -106,10 +115,12 @@ function MountainCard({
   mountain,
   boulders,
   tasks,
+  taskLinks,
 }: {
   mountain: Mountain
   boulders: Boulder[]
   tasks: TaskLite[]
+  taskLinks: { taskId: number; boulderId: number }[]
 }) {
   const [pending, startTransition] = useTransition()
   return (
@@ -163,7 +174,7 @@ function MountainCard({
       {boulders.length > 0 ? (
         <div className="rounded-md border divide-y">
           {boulders.map((b) => (
-            <BoulderRow key={b.id} boulder={b} tasks={tasks} />
+            <BoulderRow key={b.id} boulder={b} tasks={tasks} taskLinks={taskLinks} />
           ))}
         </div>
       ) : (
@@ -173,9 +184,9 @@ function MountainCard({
   )
 }
 
-function BoulderRow({ boulder, tasks }: { boulder: Boulder; tasks: TaskLite[] }) {
+function BoulderRow({ boulder, tasks, taskLinks }: { boulder: Boulder; tasks: TaskLite[]; taskLinks: { taskId: number; boulderId: number }[] }) {
   const [pending, startTransition] = useTransition()
-  const c = counts(tasks, boulder.id)
+  const c = counts(tasks, boulder.id, taskLinks)
   return (
     <div className="group flex items-center gap-3 px-3 py-2">
       <span className="size-2 shrink-0 rounded-full bg-muted-foreground/50" aria-hidden />

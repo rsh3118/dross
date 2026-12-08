@@ -277,6 +277,24 @@ export const boulders = pgTable('boulders', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+export const taskBoulders = pgTable('task_boulders', {
+  userId: text('userId').notNull(),
+  taskId: integer('task_id').notNull(),
+  boulderId: integer('boulder_id').notNull(),
+})
+
+export const taskMountains = pgTable('task_mountains', {
+  userId: text('userId').notNull(),
+  taskId: integer('task_id').notNull(),
+  mountainId: integer('mountain_id').notNull(),
+})
+
+export const boulderMountains = pgTable('boulder_mountains', {
+  userId: text('userId').notNull(),
+  boulderId: integer('boulder_id').notNull(),
+  mountainId: integer('mountain_id').notNull(),
+})
+
 export const structureComments = pgTable('structure_comments', {
   id: serial('id').primaryKey(),
   userId: text('userId').notNull(),

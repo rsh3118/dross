@@ -7,6 +7,9 @@ import { z } from 'zod'
 import { db } from '@/lib/db'
 import {
   boulders,
+  mountains,
+  taskBoulders,
+  taskMountains,
   taskComments,
   taskSubtasks,
   tasks,
@@ -20,6 +23,7 @@ import {
   type TaskType,
 } from '@/lib/db/schema'
 import { getUserId } from '@/lib/session'
+import { setPlanningAssociations } from '@/lib/planning-associations'
 import { CATEGORIES_BY_GROUP, defaultDueAt } from '@/lib/tasks'
 import { habitOnComplete, habitOnUncomplete, isHabit, isRecurring, periodKeyFor } from '@/lib/tasks'
 import { enqueueResearch } from '@/lib/agents/enqueue'
@@ -74,9 +78,21 @@ export async function listTasks(opts?: { includeArchived?: boolean }) {
     )
 }
 
+async function validateTaskLinks(userId: string, data: Partial<TaskInput>) {
+  if (data.boulderId) {
+    const [row] = await db.select({ id: boulders.id }).from(boulders).where(and(eq(boulders.id, data.boulderId), eq(boulders.userId, userId), isNull(boulders.archivedAt)))
+    if (!row) throw new Error('Boulder not found')
+  }
+  if (data.mountainId) {
+    const [row] = await db.select({ id: mountains.id }).from(mountains).where(and(eq(mountains.id, data.mountainId), eq(mountains.userId, userId), isNull(mountains.archivedAt)))
+    if (!row) throw new Error('Mountain not found')
+  }
+}
+
 export async function createTask(raw: TaskInput) {
   const userId = await getUserId()
   const data = taskInput.parse(raw)
+  await validateTaskLinks(userId, data)
   const group = data.group ?? 'work'
   const recurrence = data.recurrence ?? 'none'
   const bounded = recurrence === 'days' || recurrence === 'weeks'
@@ -110,6 +126,7 @@ export async function createTask(raw: TaskInput) {
     })
     .returning()
 
+  if (data.boulderId || data.mountainId) await setPlanningAssociations(userId, { type: 'task', id: row.id, ...(data.boulderId && { boulderIds: [data.boulderId] }), ...(data.mountainId && { mountainIds: [data.mountainId] }) })
   if (row.isResearch) {
     await enqueueResearch({ userId, taskId: row.id, topic: row.title, trigger: 'manual' })
   }
@@ -120,6 +137,7 @@ export async function createTask(raw: TaskInput) {
 export async function updateTask(id: number, raw: Partial<TaskInput>) {
   const userId = await getUserId()
   const data = taskInput.partial().parse(raw)
+  await validateTaskLinks(userId, data)
   // If recurrence changes, re-anchor the bounded counters / period key.
   const recurrencePatch: Record<string, unknown> = {}
   if (data.recurrence !== undefined) {
@@ -162,6 +180,7 @@ export async function updateTask(id: number, raw: Partial<TaskInput>) {
     })
     .where(and(eq(tasks.id, id), eq(tasks.userId, userId)))
     .returning()
+  if (row && (data.boulderId !== undefined || data.mountainId !== undefined)) await setPlanningAssociations(userId, { type: 'task', id, ...(data.boulderId !== undefined && { boulderIds: data.boulderId ? [data.boulderId] : [] }), ...(data.mountainId !== undefined && { mountainIds: data.mountainId ? [data.mountainId] : [] }) })
   revalidateTaskViews()
   return row
 }
@@ -373,6 +392,8 @@ export async function deleteTask(id: number) {
   await db
     .delete(taskSubtasks)
     .where(and(eq(taskSubtasks.taskId, id), eq(taskSubtasks.userId, userId)))
+  await db.delete(taskBoulders).where(and(eq(taskBoulders.taskId, id), eq(taskBoulders.userId, userId)))
+  await db.delete(taskMountains).where(and(eq(taskMountains.taskId, id), eq(taskMountains.userId, userId)))
   await db.delete(tasks).where(and(eq(tasks.id, id), eq(tasks.userId, userId)))
   revalidateTaskViews()
 }

@@ -6,6 +6,9 @@ import { z } from 'zod'
 import { db } from '@/lib/db'
 import {
   boulders,
+  boulderMountains,
+  taskBoulders,
+  taskMountains,
   mountains,
   tasks,
   structureComments,
@@ -13,6 +16,7 @@ import {
   type StructureStatus,
 } from '@/lib/db/schema'
 import { getUserId } from '@/lib/session'
+import { getPlanningAssociations, setPlanningAssociations } from '@/lib/planning-associations'
 
 const planningFields = {
   status: z.enum(['active', 'done', 'someday', 'todo', 'in_progress', 'paused']).optional(),
@@ -45,7 +49,7 @@ function revalidate() {
 
 export async function listStructure() {
   const userId = await getUserId()
-  const [ms, bs, ts] = await Promise.all([
+  const [ms, bs, ts, boulderLinks, taskLinks, taskMountainLinks] = await Promise.all([
     db
       .select()
       .from(mountains)
@@ -60,8 +64,21 @@ export async function listStructure() {
       .select({ id: tasks.id, boulderId: tasks.boulderId, status: tasks.status })
       .from(tasks)
       .where(and(eq(tasks.userId, userId), isNull(tasks.archivedAt))),
+    db.select().from(boulderMountains).where(eq(boulderMountains.userId, userId)),
+    db.select().from(taskBoulders).where(eq(taskBoulders.userId, userId)),
+    db.select().from(taskMountains).where(eq(taskMountains.userId, userId)),
   ])
-  return { mountains: ms, boulders: bs, tasks: ts }
+  return { mountains: ms, boulders: bs, tasks: ts, boulderLinks, taskLinks, taskMountainLinks }
+}
+
+export async function listPlanningAssociations(type: 'task' | 'boulder', id: number) {
+  return getPlanningAssociations(await getUserId(), type, id)
+}
+
+export async function updatePlanningAssociations(raw: unknown) {
+  const result = await setPlanningAssociations(await getUserId(), raw)
+  revalidate()
+  return result
 }
 
 export async function createMountain(raw: z.infer<typeof mountainInput>) {
@@ -139,6 +156,7 @@ export async function createBoulder(raw: z.infer<typeof boulderInput>) {
       tags: data.tags ?? [],
     })
     .returning()
+  if (data.mountainId) await setPlanningAssociations(userId, { type: 'boulder', id: row.id, mountainIds: [data.mountainId] })
   revalidate()
   return row
 }
@@ -162,6 +180,7 @@ export async function updateBoulder(id: number, raw: Partial<z.infer<typeof boul
     })
     .where(and(eq(boulders.id, id), eq(boulders.userId, userId)))
     .returning()
+  if (row && data.mountainId !== undefined) await setPlanningAssociations(userId, { type: 'boulder', id, mountainIds: data.mountainId ? [data.mountainId] : [] })
   revalidate()
   return row
 }
