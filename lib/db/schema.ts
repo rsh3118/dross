@@ -175,6 +175,14 @@ export const tasks = pgTable('tasks', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+export const taskStatusHistory = pgTable('task_status_history', {
+  id: serial('id').primaryKey(),
+  userId: text('userId').notNull(),
+  taskId: integer('task_id').notNull(),
+  status: text('status').$type<TaskStatus>().notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const taskComments = pgTable(
   'task_comments',
   {

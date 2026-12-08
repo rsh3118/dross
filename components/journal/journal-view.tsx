@@ -25,6 +25,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ListEditor } from './list-editor'
 import { TrackingEditors } from './tracking-editors'
+import { JournalTasks } from './journal-tasks'
 
 type Tab = JournalType
 
@@ -115,7 +116,8 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
         <EmptyState tab={tab} />
       ) : (
         selected && (
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-col gap-6">
+            <JournalTasks key={`tasks-${selected.id}`} entry={selected} />
             {selected.type === 'daily' ? (
               <DailyEditor key={selected.id} entry={selected} />
             ) : (
