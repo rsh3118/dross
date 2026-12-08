@@ -39,7 +39,7 @@ import {
 import { requireApiUser } from '@/lib/api-auth'
 import { createWikiPage, updateWikiPage } from '@/lib/wiki'
 import { emptyBodyFor } from '@/lib/journal'
-import { createJournalTask, getJournalTaskLists } from '@/lib/journal-tasks'
+import { calculateJournalTaskLists, createJournalTask, getJournalTaskLists } from '@/lib/journal-tasks'
 import { associationInput, getPlanningAssociations, setPlanningAssociations } from '@/lib/planning-associations'
 import { resolveCaptured } from '@/lib/ambient-process'
 import { enqueueCodeChange, enqueueHousekeeping, enqueueNewsletter, enqueueNotify, enqueueResearch } from '@/lib/agents/enqueue'
@@ -460,7 +460,7 @@ export async function POST(request: Request) {
     try {
       value = name === 'list_journal_tasks'
         ? await getJournalTaskLists(user.id, parsed.data.entryId)
-        : await createJournalTask(user.id, parsed.data as { entryId: number; title: string; day: string; list: 'added' | 'done' | 'overdue' })
+        : (await createJournalTask(user.id, parsed.data as { entryId: number; title: string; day: string; list: 'added' | 'done' | 'overdue' })).task
     } catch (error) {
       if (error instanceof Error && (error.message === 'Journal entry not found' || error.message === 'Choose a day within the journal entry range.')) {
         return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: error.message } })
@@ -493,10 +493,13 @@ export async function POST(request: Request) {
       if (!parsedBody.body) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: parsedBody.error ?? 'Invalid journal body' } })
       try {
         if (current) {
-          const [entry] = await db.update(journalEntries).set({ ...(args.title !== undefined ? { title: args.title?.trim() || null } : {}), ...(args.summary !== undefined ? { summary: args.summary?.trim() || null } : {}), ...(args.body !== undefined ? { body: parsedBody.body } : {}), ...(args.entryDate !== undefined ? { entryDate: new Date(`${start}T00:00:00.000Z`) } : {}), ...(args.entryEndDate !== undefined ? { entryEndDate: end === start ? null : end } : {}), updatedAt: new Date() }).where(and(eq(journalEntries.id, current.id), eq(journalEntries.userId, user.id), isNull(journalEntries.archivedAt))).returning()
-          value = entry ?? { error: 'Journal entry not found' }
+          const datesChanged = args.entryDate !== undefined || args.entryEndDate !== undefined
+          const taskLists = datesChanged ? await calculateJournalTaskLists(user.id, start, end ?? start) : undefined
+          const [entry] = await db.update(journalEntries).set({ ...(args.title !== undefined ? { title: args.title?.trim() || null } : {}), ...(args.summary !== undefined ? { summary: args.summary?.trim() || null } : {}), ...(args.body !== undefined ? { body: parsedBody.body } : {}), ...(args.entryDate !== undefined ? { entryDate: new Date(`${start}T00:00:00.000Z`) } : {}), ...(args.entryEndDate !== undefined ? { entryEndDate: end === start ? null : end } : {}), ...(taskLists ? { taskLists } : {}), updatedAt: new Date() }).where(and(eq(journalEntries.id, current.id), eq(journalEntries.userId, user.id), isNull(journalEntries.archivedAt), ...(datesChanged ? [eq(journalEntries.entryDate, current.entryDate), current.entryEndDate ? eq(journalEntries.entryEndDate, current.entryEndDate) : isNull(journalEntries.entryEndDate)] : []))).returning()
+          value = entry ?? { error: datesChanged ? 'Entry dates changed; try again.' : 'Journal entry not found' }
         } else {
-          const [entry] = await db.insert(journalEntries).values({ userId: user.id, type, title: args.title?.trim() || null, summary: args.summary?.trim() || null, body: parsedBody.body, entryDate: new Date(`${start}T00:00:00.000Z`), entryEndDate: end === start ? null : end }).returning()
+          const taskLists = await calculateJournalTaskLists(user.id, start, end ?? start)
+          const [entry] = await db.insert(journalEntries).values({ userId: user.id, type, title: args.title?.trim() || null, summary: args.summary?.trim() || null, body: parsedBody.body, entryDate: new Date(`${start}T00:00:00.000Z`), entryEndDate: end === start ? null : end, taskLists }).returning()
           value = entry
         }
       } catch (error) {

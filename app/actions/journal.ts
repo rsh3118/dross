@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { db } from '@/lib/db'
 import { journalEntries, type JournalBody, type JournalType } from '@/lib/db/schema'
 import { emptyBodyFor } from '@/lib/journal'
+import { calculateJournalTaskLists } from '@/lib/journal-tasks'
 import { getUserId } from '@/lib/session'
 
 const item = z.string().trim().max(500)
@@ -74,12 +75,14 @@ export async function createJournalEntry(rawType: JournalType, startDate: string
   const end = endDate ? z.iso.date().parse(endDate) : start
   if (end < start) throw new Error('The end date must be on or after the start date.')
   try {
+    const taskLists = await calculateJournalTaskLists(userId, start, end)
     const [row] = await db.insert(journalEntries).values({
       userId,
       type,
       entryDate: new Date(`${start}T00:00:00.000Z`),
       entryEndDate: end === start ? null : end,
       body: emptyBodyFor(type),
+      taskLists,
     }).returning()
     revalidate()
     return row
