@@ -542,6 +542,15 @@ export type BoojibooJournalBody = {
 
 export type JournalBody = DailyJournalBody | BoojibooJournalBody
 
+export type JournalTaskListName = 'added' | 'done' | 'overdue'
+export type JournalTaskSnapshot = {
+  id: number
+  title: string
+  dueAt: string | null
+  status: TaskStatus
+}
+export type JournalTaskLists = Record<JournalTaskListName, JournalTaskSnapshot[]>
+
 export const journalEntries = pgTable('journal_entries', {
   id: serial('id').primaryKey(),
   userId: text('userId').notNull(),
@@ -552,6 +561,7 @@ export const journalEntries = pgTable('journal_entries', {
   // Daily: the "how did the day go?" short answer. Relationship: unused.
   summary: text('summary'),
   body: jsonb('body').$type<JournalBody>().notNull().default({} as unknown as JournalBody),
+  taskLists: jsonb('task_lists').$type<JournalTaskLists>(),
   archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

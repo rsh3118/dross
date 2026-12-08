@@ -23,6 +23,7 @@ import {
 import { cn } from '@/lib/utils'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { ListEditor } from './list-editor'
 import { TrackingEditors } from './tracking-editors'
 import { JournalTasks } from './journal-tasks'
@@ -38,6 +39,8 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   })
   const [endDate, setEndDate] = useState('')
+  const [rangeEntry, setRangeEntry] = useState(false)
+  const invalidDates = !startDate || (rangeEntry && (!endDate || endDate < startDate))
 
   const byType = useMemo(() => entries.filter((e) => e.type === tab), [entries, tab])
 
@@ -48,7 +51,7 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
   const addEntry = () =>
     startTransition(async () => {
       try {
-        const row = await createJournalEntry(tab, startDate, endDate || undefined)
+        const row = await createJournalEntry(tab, startDate, rangeEntry ? endDate : undefined)
         if ('error' in row) {
           toast.error(row.error)
           return
@@ -59,6 +62,32 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
         toast.error(error instanceof Error ? error.message : 'Could not create entry')
       }
     })
+
+  const entryControls = (
+    <section aria-labelledby="new-entry-day" className="flex flex-col gap-3 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
+      <h3 id="new-entry-day" className="font-mono text-xs uppercase tracking-widest text-primary">New entry</h3>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-sm">Entry day
+          <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+        </label>
+        <div className="flex items-center gap-2 pb-2">
+          <Switch id="range-entry" checked={rangeEntry} onCheckedChange={setRangeEntry} />
+          <label htmlFor="range-entry" className="text-sm">Range entry</label>
+        </div>
+        {rangeEntry && (
+          <label className="flex flex-col gap-1 text-sm">Through
+            <Input type="date" min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+          </label>
+        )}
+        {tab === 'daily' && (
+          <Button onClick={addEntry} disabled={pending || invalidDates} className="shrink-0 whitespace-nowrap">
+            <Plus className="size-4" /> New daily entry
+          </Button>
+        )}
+      </div>
+      <p className="text-sm text-muted-foreground">Choose the date for a new entry; existing entries keep their own dates.</p>
+    </section>
+  )
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
@@ -96,32 +125,34 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
               <Download className="size-4" /> Download appreciations
             </a>
           )}
-          <Button onClick={addEntry} disabled={pending} className="shrink-0 whitespace-nowrap">
-            <Plus className="size-4" /> {tab === 'daily' ? 'New daily entry' : 'New Boojiboo entry'}
-          </Button>
+          {tab === 'relationship' && (
+            <Button onClick={addEntry} disabled={pending || invalidDates} className="shrink-0 whitespace-nowrap">
+              <Plus className="size-4" /> New Boojiboo entry
+            </Button>
+          )}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3 rounded-md border bg-card p-3">
-        <label className="flex flex-col gap-1 text-sm">Entry day
-          <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">Through (optional)
-          <Input type="date" min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-        </label>
-        <p className="text-sm text-muted-foreground">Choose a day or a consecutive range before creating an entry.</p>
-      </div>
+      {tab === 'relationship' && entryControls}
 
       {byType.length === 0 ? (
-        <EmptyState tab={tab} />
+        tab === 'daily' ? (
+          <div className="flex flex-col gap-6 rounded-lg border border-primary/20 bg-journal-1 p-4 md:p-6">
+            <h2 className="text-lg font-semibold tracking-tight">Daily reflection</h2>
+            {entryControls}
+            <EmptyState tab={tab} />
+          </div>
+        ) : <EmptyState tab={tab} />
       ) : (
         selected && (
           <div className="flex min-w-0 flex-col gap-6">
-            <JournalTasks key={`tasks-${selected.id}`} entry={selected} />
             {selected.type === 'daily' ? (
-              <DailyEditor key={selected.id} entry={selected} />
+              <DailyEditor key={selected.id} entry={selected} entryControls={entryControls} />
             ) : (
-              <RelationshipEditor key={selected.id} entry={selected} />
+              <>
+                <JournalTasks key={`tasks-${selected.id}`} entry={selected} />
+                <RelationshipEditor key={selected.id} entry={selected} />
+              </>
             )}
           </div>
         )
@@ -314,7 +345,7 @@ function EditorShell({
   )
 }
 
-function DailyEditor({ entry }: { entry: JournalEntry }) {
+function DailyEditor({ entry, entryControls }: { entry: JournalEntry; entryControls: React.ReactNode }) {
   const initial = (entry.body ?? {}) as Partial<DailyJournalBody>
   const [summary, setSummary] = useState(entry.summary ?? '')
   const [body, setBody] = useState<DailyJournalBody>({ ...emptyDailyBody(), ...initial })
@@ -354,6 +385,8 @@ function DailyEditor({ entry }: { entry: JournalEntry }) {
         </div>
       )}
     >
+      {entryControls}
+      <JournalTasks entry={entry} />
       <section aria-labelledby={`feelings-${entry.id}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
         <h3 id={`feelings-${entry.id}`} className="font-mono text-xs uppercase tracking-widest text-primary">Feelings &amp; the day</h3>
         <ListEditor surface={3} title="Big feelings today" items={body.feelings} onChange={(next) => updateList('feelings', next)} placeholder="Name a feeling…" />
