@@ -75,7 +75,7 @@ export function TaskSheet({
   const [topItem, setTopItem] = useState(false)
   const [due, setDue] = useState('')
   const [tags, setTags] = useState('')
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [commentDraft, setCommentDraft] = useState('')
   const [commentPending, startCommentTransition] = useTransition()
   const {
@@ -90,6 +90,8 @@ export function TaskSheet({
   // Value-based dirty tracking: cleanRef holds the serialized snapshot that is
   // known to match the server, so opening a task never triggers a spurious save.
   const cleanRef = useRef<string>('')
+  const failedRef = useRef<string>('')
+  const saveQueue = useRef<Promise<boolean>>(Promise.resolve(true))
 
   const fields = {
     title,
@@ -142,60 +144,77 @@ export function TaskSheet({
       due: task.dueAt ? format(task.dueAt, "yyyy-MM-dd'T'HH:mm") : '',
       tags: task.tags.join(', '),
     })
+    failedRef.current = ''
     setSaveState('idle')
-  }, [task])
-
-  const persist = useCallback(
-    (snap: string) => {
-      if (!task) return
-      startTransition(async () => {
-        setSaveState('saving')
-        try {
-        await updateTask(task.id, {
-          title,
-          description: description || null,
-          status,
-          priority,
-          type,
-          group,
-          category,
-          recurrence,
-          recurrenceCount:
-            recurrence === 'days' || recurrence === 'weeks' ? Number(recurrenceCount) || 7 : null,
-          today,
-          thisWeek,
-          topItem,
-          dueAt: due ? new Date(due).toISOString() : null,
-          tags: tags
-            .split(',')
-            .map((t) => t.trim().replace(/^#/, '').toLowerCase())
-            .filter(Boolean),
-        })
-        cleanRef.current = snap
-        setSaveState('saved')
-        } catch {
-          setSaveState('idle')
-          toast.error('Could not save task')
-        }
-      })
-    },
+    // Refreshing the surrounding page must not replace edits already in progress.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [task, title, description, status, priority, type, group, category, recurrence, recurrenceCount, today, thisWeek, topItem, due, tags],
-  )
+  }, [task?.id])
+
+  const persist = useCallback((snap: string) => {
+    if (!task) return Promise.resolve(false)
+    const taskId = task.id
+    setSaveState('saving')
+    const save = saveQueue.current.then(async () => {
+      if (snap === cleanRef.current) {
+        setSaveState('saved')
+        return true
+      }
+      const current = JSON.parse(snap) as typeof fields
+      const clean = JSON.parse(cleanRef.current) as typeof fields
+      try {
+        const row = await updateTask(taskId, {
+          ...(current.title !== clean.title && { title: current.title }),
+          ...(current.description !== clean.description && { description: current.description || null }),
+          ...(current.status !== clean.status && { status: current.status }),
+          ...(current.priority !== clean.priority && { priority: current.priority }),
+          ...(current.type !== clean.type && { type: current.type }),
+          ...(current.group !== clean.group && { group: current.group }),
+          ...(current.category !== clean.category && { category: current.category }),
+          ...(current.recurrence !== clean.recurrence && { recurrence: current.recurrence }),
+          ...((current.recurrence !== clean.recurrence || current.recurrenceCount !== clean.recurrenceCount) && {
+            recurrenceCount: current.recurrence === 'days' || current.recurrence === 'weeks' ? Number(current.recurrenceCount) || 7 : null,
+          }),
+          ...((current.today !== clean.today || current.thisWeek !== clean.thisWeek || current.topItem !== clean.topItem) && {
+            urgency: current.topItem ? 'top' as const : current.today ? 'today' as const : current.thisWeek ? 'week' as const : 'backlog' as const,
+          }),
+          ...(current.due !== clean.due && { dueAt: current.due ? new Date(current.due).toISOString() : null }),
+          ...(current.tags !== clean.tags && { tags: current.tags.split(',').map((t) => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean) }),
+        })
+        if (!row) throw new Error('Task not found')
+        cleanRef.current = snap
+        failedRef.current = ''
+        setSaveState('saved')
+        return true
+      } catch {
+        failedRef.current = snap
+        setSaveState('error')
+        toast.error('Could not save task. Your changes are still in the editor; please try again.')
+        return false
+      }
+    })
+    saveQueue.current = save
+    return save
+    // The snapshot contains every field; only the task identity is captured.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id])
 
   // Debounced autosave: persist ~700ms after the last edit, but never when the
   // form still matches the server or the title is blank.
   useEffect(() => {
-    if (!task) return
-    if (snapshot === cleanRef.current) return
+    if (!task || saveState === 'saving') return
+    if (snapshot === cleanRef.current || snapshot === failedRef.current) return
     if (!title.trim()) return
-    const h = setTimeout(() => persist(snapshot), 700)
+    const h = setTimeout(() => { void persist(snapshot) }, 700)
     return () => clearTimeout(h)
-  }, [task, snapshot, title, persist])
+  }, [task, snapshot, title, persist, saveState])
 
-  const handleClose = () => {
-    // Flush any pending edit immediately so nothing is lost on close.
-    if (task && snapshot !== cleanRef.current && title.trim()) persist(snapshot)
+  const handleClose = async () => {
+    if (!title.trim()) {
+      toast.error('Task title cannot be empty')
+      return
+    }
+    await saveQueue.current
+    if (snapshot !== cleanRef.current && !(await persist(snapshot))) return
     onClose()
   }
 
@@ -297,6 +316,7 @@ export function TaskSheet({
               <Select value={category} onValueChange={(v) => setCategory(v as TaskCategory)}>
                 <SelectTrigger className={triggerCls}><SelectValue /></SelectTrigger>
                 <SelectContent>
+                  {!CATEGORIES_BY_GROUP[group].includes(category) && <SelectItem value={category}>{category} (legacy)</SelectItem>}
                   {CATEGORIES_BY_GROUP[group].map((c) => (
                     <SelectItem key={c} value={c}>{CATEGORY_LABELS[c]}</SelectItem>
                   ))}
@@ -337,15 +357,15 @@ export function TaskSheet({
             <div className="flex items-center gap-2">
               <Label htmlFor="t-today" className="cursor-pointer">On today</Label>
             </div>
-            <Switch id="t-today" checked={today} onCheckedChange={setToday} />
+            <Switch id="t-today" checked={today} onCheckedChange={(value) => { setToday(value); if (value) { setTopItem(false); setThisWeek(false) } }} />
           </div>
   <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2.5">
   <Label htmlFor="t-top" className="cursor-pointer">Top item</Label>
-  <Switch id="t-top" checked={topItem} onCheckedChange={setTopItem} />
+  <Switch id="t-top" checked={topItem} onCheckedChange={(value) => { setTopItem(value); if (value) { setToday(false); setThisWeek(false) } }} />
   </div>
   <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2.5 -mt-2">
   <Label htmlFor="t-week" className="cursor-pointer">This week</Label>
-            <Switch id="t-week" checked={thisWeek} onCheckedChange={setThisWeek} />
+            <Switch id="t-week" checked={thisWeek} onCheckedChange={(value) => { setThisWeek(value); if (value) { setToday(false); setTopItem(false) } }} />
           </div>
 
           <div className="flex flex-col gap-2">
@@ -477,7 +497,7 @@ export function TaskSheet({
             <Trash2 className="size-4 text-destructive" />
           </Button>
           <span className="ml-auto font-mono text-xs text-muted-foreground" aria-live="polite">
-            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Autosaves'}
+              {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Not saved' : snapshot !== cleanRef.current ? 'Unsaved changes' : saveState === 'saved' ? 'Saved' : 'Autosaves'}
           </span>
         </div>
       </SheetContent>
