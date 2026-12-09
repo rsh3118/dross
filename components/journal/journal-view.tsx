@@ -31,12 +31,19 @@ import { TrackingEditors } from './tracking-editors'
 import { JournalTasks } from './journal-tasks'
 
 type Tab = JournalType
+type DateSelection = { start: string; end: string }
+
+function localToday() {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
 
 export function JournalView({ entries, initialEntryId, initialTab }: { entries: JournalEntry[]; initialEntryId: number | null; initialTab: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab)
   const [selectedId, setSelectedId] = useState<number | null>(initialEntryId)
   const [localEntry, setLocalEntry] = useState<JournalEntry | null>(null)
   const [creating, setCreating] = useState(false)
+  const [taskDate, setTaskDate] = useState<DateSelection | undefined>()
   const { mutate } = useSWRConfig()
 
   const byType = useMemo(() => {
@@ -53,6 +60,7 @@ export function JournalView({ entries, initialEntryId, initialTab }: { entries: 
     setSelectedId(id)
     setLocalEntry(null)
     setCreating(false)
+    setTaskDate(undefined)
     const url = new URL(window.location.href)
     url.searchParams.set('tab', type)
     if (id === null) url.searchParams.delete('entry')
@@ -67,7 +75,7 @@ export function JournalView({ entries, initialEntryId, initialTab }: { entries: 
   }
 
   const entryControls = selected && !creating ? (
-    <EntryDateForm key={`${selected.id}-${new Date(selected.entryDate).toISOString()}-${selected.entryEndDate ?? ''}`} entry={selected} type={tab} onSaved={savedEntry} />
+    <EntryDateForm key={`${selected.id}-${new Date(selected.entryDate).toISOString()}-${selected.entryEndDate ?? ''}`} entry={selected} type={tab} onSaved={savedEntry} onDateChange={setTaskDate} />
   ) : null
 
   return (
@@ -87,22 +95,25 @@ export function JournalView({ entries, initialEntryId, initialTab }: { entries: 
               <Download className="size-4" /> Download appreciations
             </a>
           )}
-          <Button onClick={() => setCreating(true)} disabled={creating} className="shrink-0 whitespace-nowrap">
+          <Button onClick={() => { const today = localToday(); setTaskDate({ start: today, end: today }); setCreating(true) }} disabled={creating} className="shrink-0 whitespace-nowrap">
             <Plus className="size-4" /> New {tab === 'daily' ? 'daily' : 'Boojiboo'} entry
           </Button>
         </div>
       </div>
 
       {creating ? (
-        <EntryDateForm type={tab} onSaved={savedEntry} onCancel={() => setCreating(false)} />
+        <>
+          <EntryDateForm type={tab} initialStartDate={taskDate?.start} onSaved={savedEntry} onDateChange={setTaskDate} onCancel={() => { setCreating(false); setTaskDate(undefined) }} />
+          <JournalTasks dateSelection={taskDate} />
+        </>
       ) : selected ? (
         <div className="flex min-w-0 flex-col gap-6">
           {selected.type === 'daily' ? (
-            <DailyEditor key={selected.id} entry={selected} entryControls={entryControls} />
+            <DailyEditor key={selected.id} entry={selected} entryControls={entryControls} taskDate={taskDate} />
           ) : (
             <>
               {entryControls}
-              <JournalTasks key={`tasks-${selected.id}-${new Date(selected.entryDate).toISOString()}-${selected.entryEndDate ?? ''}`} entry={selected} />
+              <JournalTasks key={`tasks-${selected.id}-${new Date(selected.entryDate).toISOString()}-${selected.entryEndDate ?? ''}`} entry={selected} dateSelection={taskDate} />
               <RelationshipEditor key={selected.id} entry={selected} />
             </>
           )}
@@ -112,17 +123,21 @@ export function JournalView({ entries, initialEntryId, initialTab }: { entries: 
   )
 }
 
-function EntryDateForm({ entry, type, onSaved, onCancel }: { entry?: JournalEntry; type: Tab; onSaved: (entry: JournalEntry) => Promise<void>; onCancel?: () => void }) {
-  const [startDate, setStartDate] = useState(() => {
-    if (entry) return new Date(entry.entryDate).toISOString().slice(0, 10)
-    const now = new Date()
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-  })
+function EntryDateForm({ entry, type, initialStartDate, onSaved, onCancel, onDateChange }: { entry?: JournalEntry; type: Tab; initialStartDate?: string; onSaved: (entry: JournalEntry) => Promise<void>; onCancel?: () => void; onDateChange: (date: DateSelection | undefined) => void }) {
+  const [startDate, setStartDate] = useState(() => entry ? new Date(entry.entryDate).toISOString().slice(0, 10) : initialStartDate ?? '')
   const [endDate, setEndDate] = useState(entry?.entryEndDate ?? '')
   const [rangeEntry, setRangeEntry] = useState(Boolean(entry?.entryEndDate))
   const [pending, startTransition] = useTransition()
   const invalidDates = !startDate || (rangeEntry && (!endDate || endDate < startDate))
   const unchanged = entry && startDate === new Date(entry.entryDate).toISOString().slice(0, 10) && (rangeEntry ? endDate : '') === (entry.entryEndDate ?? '')
+
+  function changeDates(start: string, end: string, range: boolean) {
+    setStartDate(start)
+    setEndDate(end)
+    setRangeEntry(range)
+    const matchesEntry = entry && start === new Date(entry.entryDate).toISOString().slice(0, 10) && (range ? end : '') === (entry.entryEndDate ?? '')
+    onDateChange(matchesEntry ? undefined : { start, end: range ? end : start })
+  }
 
   function save() {
     startTransition(async () => {
@@ -146,16 +161,16 @@ function EntryDateForm({ entry, type, onSaved, onCancel }: { entry?: JournalEntr
     <section aria-label={entry ? 'Entry date' : 'New entry date'} className="flex flex-col gap-3 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
       <h3 className="font-mono text-xs uppercase tracking-widest text-primary">{entry ? 'Entry date' : 'New entry'}</h3>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-sm">Entry day<Input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} disabled={pending} /></label>
+        <label className="flex flex-col gap-1 text-sm">Entry day<Input type="date" value={startDate} onChange={(event) => changeDates(event.target.value, endDate, rangeEntry)} disabled={pending} /></label>
         <div className="flex items-center gap-2 pb-2">
-          <Switch id="range-entry" checked={rangeEntry} onCheckedChange={setRangeEntry} disabled={pending} />
+          <Switch id="range-entry" checked={rangeEntry} onCheckedChange={(checked) => changeDates(startDate, endDate, checked)} disabled={pending} />
           <label htmlFor="range-entry" className="text-sm">Range entry</label>
         </div>
-        {rangeEntry && <label className="flex flex-col gap-1 text-sm">Through<Input type="date" min={startDate} value={endDate} onChange={(event) => setEndDate(event.target.value)} disabled={pending} /></label>}
+        {rangeEntry && <label className="flex flex-col gap-1 text-sm">Through<Input type="date" min={startDate} value={endDate} onChange={(event) => changeDates(startDate, event.target.value, rangeEntry)} disabled={pending} /></label>}
         <Button onClick={save} disabled={pending || invalidDates || Boolean(unchanged)}>{entry ? 'Save date' : 'Create entry'}</Button>
         {onCancel && <Button variant="outline" onClick={onCancel} disabled={pending}>Cancel</Button>}
       </div>
-      <p className="text-sm text-muted-foreground">{entry ? 'Save changes to move this entry and update its task snapshot.' : 'Choose the day or range for your new entry.'}</p>
+      <p className="text-sm text-muted-foreground">{entry ? 'Tasks preview as you change the date. Save to move this entry and update its task snapshot.' : 'Choose a day or range to preview tasks before creating your entry.'}</p>
     </section>
   )
 }
