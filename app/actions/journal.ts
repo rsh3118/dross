@@ -13,11 +13,11 @@ const item = z.string().trim().max(500)
 const list = z.array(item).max(200)
 const interactions = z.array(z.object({
   person: item,
-  interaction: item,
+  interaction: z.string().trim().max(8000),
   feelings: item,
 })).max(200)
 const timeSpent = z.array(z.object({
-  activity: item,
+  activity: z.string().trim().max(8000),
   duration: z.string().trim().max(80).optional(),
   minutes: z.number().int().positive().max(100000).nullable().optional(),
   feelings: item,
@@ -89,6 +89,38 @@ export async function createJournalEntry(rawType: JournalType, startDate: string
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'cause' in error && typeof error.cause === 'object' && error.cause !== null && 'code' in error.cause && error.cause.code === '23P01') {
       return { error: 'An entry of this type already covers one of those days.' } as const
+    }
+    throw error
+  }
+}
+
+export async function updateJournalEntryDates(rawId: number, startDate: string, endDate?: string) {
+  const userId = await getUserId()
+  const id = z.number().int().positive().parse(rawId)
+  const start = z.iso.date().parse(startDate)
+  const end = endDate ? z.iso.date().parse(endDate) : start
+  if (end < start) throw new Error('The end date must be on or after the start date.')
+
+  try {
+    const row = await db.transaction(async (tx) => {
+      const [entry] = await tx.select({ id: journalEntries.id }).from(journalEntries).where(and(
+        eq(journalEntries.id, id), eq(journalEntries.userId, userId), isNull(journalEntries.archivedAt),
+      )).for('update')
+      if (!entry) throw new Error('Journal entry not found')
+      const taskLists = await calculateJournalTaskLists(userId, start, end, tx)
+      const [updated] = await tx.update(journalEntries).set({
+        entryDate: new Date(`${start}T00:00:00.000Z`),
+        entryEndDate: end === start ? null : end,
+        taskLists,
+        updatedAt: new Date(),
+      }).where(and(eq(journalEntries.id, id), eq(journalEntries.userId, userId), isNull(journalEntries.archivedAt))).returning()
+      return updated
+    })
+    revalidate()
+    return row
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'cause' in error && typeof error.cause === 'object' && error.cause !== null && 'code' in error.cause && error.cause.code === '23P01') {
+      throw new Error('An entry of this type already covers one of those days.')
     }
     throw error
   }
