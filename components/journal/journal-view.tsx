@@ -26,7 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { ListEditor } from './list-editor'
 import { TrackingEditors } from './tracking-editors'
-import { JournalTasks } from './journal-tasks'
+import { JournalTasks, JournalTasksPreview } from './journal-tasks'
 
 type Tab = JournalType
 
@@ -40,6 +40,7 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
   })
   const [endDate, setEndDate] = useState('')
   const [rangeEntry, setRangeEntry] = useState(false)
+  const [previewDate, setPreviewDate] = useState(false)
   const invalidDates = !startDate || (rangeEntry && (!endDate || endDate < startDate))
 
   const byType = useMemo(() => entries.filter((e) => e.type === tab), [entries, tab])
@@ -57,6 +58,7 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
           return
         }
         setSelectedId(row.id)
+        setPreviewDate(false)
         toast(tab === 'daily' ? 'New daily entry' : 'New Boojiboo entry')
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Could not create entry')
@@ -68,15 +70,15 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
       <h3 id="new-entry-day" className="font-mono text-xs uppercase tracking-widest text-primary">New entry</h3>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-sm">Entry day
-          <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          <Input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPreviewDate(true) }} />
         </label>
         <div className="flex items-center gap-2 pb-2">
-          <Switch id="range-entry" checked={rangeEntry} onCheckedChange={setRangeEntry} />
+          <Switch id="range-entry" checked={rangeEntry} onCheckedChange={(checked) => { setRangeEntry(checked); setPreviewDate(true) }} />
           <label htmlFor="range-entry" className="text-sm">Range entry</label>
         </div>
         {rangeEntry && (
           <label className="flex flex-col gap-1 text-sm">Through
-            <Input type="date" min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+            <Input type="date" min={startDate} value={endDate} onChange={(e) => { setEndDate(e.target.value); setPreviewDate(true) }} />
           </label>
         )}
         {tab === 'daily' && (
@@ -86,6 +88,7 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
         )}
       </div>
       <p className="text-sm text-muted-foreground">Choose the date for a new entry; existing entries keep their own dates.</p>
+      {previewDate && !invalidDates && <JournalTasksPreview start={startDate} end={rangeEntry ? endDate : startDate} />}
     </section>
   )
 
@@ -113,7 +116,7 @@ export function JournalView({ entries }: { entries: JournalEntry[] }) {
             <EntryPicker
               entries={byType}
               selectedId={selected?.id ?? null}
-              onSelect={setSelectedId}
+              onSelect={(id) => { setSelectedId(id); setPreviewDate(false) }}
             />
           )}
           {tab === 'relationship' && (

@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react'
 import { ChevronDown, RefreshCw } from 'lucide-react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
-import { addJournalTask, listJournalTasks, refreshJournalTasks } from '@/app/actions/journal-tasks'
+import { addJournalTask, listJournalTasks, previewJournalTasks, refreshJournalTasks } from '@/app/actions/journal-tasks'
 import { listTasks } from '@/app/actions/tasks'
 import type { JournalEntry, JournalTaskListName, JournalTaskLists } from '@/lib/db/schema'
 import { TaskSheet } from '@/components/tasks/task-sheet'
@@ -92,6 +92,26 @@ function TaskSection({ entryId, start, end, label, list, surface, data, update, 
         ) : <p className="text-sm text-muted-foreground">No tasks recorded.</p>}
         <BackfillTask entryId={entryId} start={start} end={end} list={list} update={update} />
       </div>
+    </section>
+  )
+}
+
+export function JournalTasksPreview({ start, end }: { start: string; end: string }) {
+  const { data, error, isLoading } = useSWR(
+    ['journal-tasks-preview', start, end],
+    ([, firstDay, lastDay]: [string, string, string]) => previewJournalTasks(firstDay, lastDay),
+    { revalidateOnFocus: false },
+  )
+
+  return (
+    <section aria-label="Completed tasks for the new entry" className="flex flex-col gap-2 rounded-md border border-primary/15 bg-journal-3 p-3">
+      <h4 className="font-mono text-xs uppercase tracking-widest text-primary">Done for {start}{end !== start ? ` through ${end}` : ''}</h4>
+      <p className="text-sm text-muted-foreground">Preview for the new entry, using UTC dates. The open entry below is unchanged.</p>
+      {error ? <p role="alert" className="text-sm text-destructive">Could not load completed tasks.</p> : isLoading || !data ? <p role="status" className="text-sm text-muted-foreground">Loading completed tasks…</p> : data.done.length ? (
+        <ul className="flex flex-col gap-1.5">
+          {data.done.map((task) => <li key={task.id} className="rounded-md border border-primary/20 bg-journal-7 px-3 py-2 text-sm">{task.title}</li>)}
+        </ul>
+      ) : <p className="text-sm text-muted-foreground">No completed tasks recorded for this period.</p>}
     </section>
   )
 }
