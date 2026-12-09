@@ -4,6 +4,7 @@ import { Plus, X } from 'lucide-react'
 import type { JournalInteraction, JournalTimeSpent } from '@/lib/db/schema'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 
 type TrackingEditorsProps = {
   interactions: JournalInteraction[]
@@ -46,7 +47,7 @@ export function TrackingEditors({
                   </Button>
                 </div>
                 <Input aria-label="Person" value={item.person} onChange={(event) => onInteractionsChange(interactions.map((record, i) => i === index ? { ...record, person: event.target.value } : record))} placeholder="Who did you interact with?" />
-                <Input aria-label="Interaction" value={item.interaction} onChange={(event) => onInteractionsChange(interactions.map((record, i) => i === index ? { ...record, interaction: event.target.value } : record))} placeholder="What did you do together?" />
+                <Textarea aria-label="Interaction" value={item.interaction} onChange={(event) => onInteractionsChange(interactions.map((record, i) => i === index ? { ...record, interaction: event.target.value } : record))} placeholder="What did you do together?" rows={3} wrap="off" className="min-w-0 field-sizing-fixed resize-y overflow-x-auto" />
                 <Input aria-label="How you felt" value={item.feelings} onChange={(event) => onInteractionsChange(interactions.map((record, i) => i === index ? { ...record, feelings: event.target.value } : record))} placeholder="How did you feel?" />
               </fieldset>
             ))}
