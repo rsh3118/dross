@@ -62,9 +62,6 @@ export function TrackingEditors({
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">What you did, how long, and how it felt.</p>
           </div>
-          <Button type="button" variant="outline" size="sm" onClick={() => onTimeSpentChange([...timeSpent, { activity: '', duration: '', feelings: '', notes: '' }])}>
-            <Plus data-icon="inline-start" /> Add activity
-          </Button>
         </div>
         {timeSpent.length === 0 ? (
           <p className="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">No activities added yet.</p>
@@ -87,6 +84,9 @@ export function TrackingEditors({
             ))}
           </div>
         )}
+        <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => onTimeSpentChange([...timeSpent, { activity: '', duration: '', feelings: '', notes: '' }])}>
+          <Plus data-icon="inline-start" /> Add activity
+        </Button>
       </section>
     </div>
   )

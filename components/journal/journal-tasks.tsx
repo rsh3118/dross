@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react'
 import { ChevronDown, RefreshCw } from 'lucide-react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
-import { addJournalTask, listJournalTasks, refreshJournalTasks } from '@/app/actions/journal-tasks'
+import { addJournalTask, listJournalTasks, previewJournalTasks, refreshJournalTasks } from '@/app/actions/journal-tasks'
 import { listTasks } from '@/app/actions/tasks'
 import type { JournalEntry, JournalTaskListName, JournalTaskLists } from '@/lib/db/schema'
 import { TaskSheet } from '@/components/tasks/task-sheet'
@@ -48,13 +48,14 @@ function BackfillTask({ entryId, start, end, list, update }: { entryId: number; 
   )
 }
 
-function TaskSection({ entryId, start, end, label, list, surface, data, update, onOpenTask }: { entryId: number; start: string; end: string; label: string; list: JournalTaskListName; surface: string; data: JournalTaskLists | null; update: (lists: JournalTaskLists) => Promise<unknown>; onOpenTask: (id: number) => void }) {
-  const [open, setOpen] = useState(false)
+function TaskSection({ entryId, start, end, label, list, surface, data, update, onOpenTask, live }: { entryId?: number; start: string; end: string; label: string; list: JournalTaskListName; surface: string; data: JournalTaskLists | null; update: (lists: JournalTaskLists) => Promise<unknown>; onOpenTask: (id: number) => void; live: boolean }) {
+  const [open, setOpen] = useState(live)
   const [pending, startTransition] = useTransition()
   const items = data?.[list]
   const contentId = `journal-task-${entryId}-${list}`
 
   function refresh() {
+    if (entryId === undefined || live) return
     startTransition(async () => {
       try {
         const lists = await refreshJournalTasks(entryId, list)
@@ -73,9 +74,9 @@ function TaskSection({ entryId, start, end, label, list, surface, data, update, 
           <span className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">{label} <span className="tabular-nums">({items?.length ?? '—'})</span></span>
           <ChevronDown className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
         </button>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Refresh ${label.toLowerCase()} tasks`} title={`Refresh ${label.toLowerCase()} tasks`} disabled={pending} onClick={refresh}>
+        {!live && entryId !== undefined && <Button type="button" variant="ghost" size="icon-sm" aria-label={`Refresh ${label.toLowerCase()} tasks`} title={`Refresh ${label.toLowerCase()} tasks`} disabled={pending} onClick={refresh}>
           <RefreshCw data-icon="inline-start" className={pending ? 'animate-spin' : undefined} />
-        </Button>
+        </Button>}
       </div>
       <div id={contentId} hidden={!open} className="px-3 pb-3">
         {!items ? <p className="text-sm text-muted-foreground">Refresh to save tasks for this existing entry.</p> : items.length ? (
@@ -90,16 +91,25 @@ function TaskSection({ entryId, start, end, label, list, surface, data, update, 
             ))}
           </ul>
         ) : <p className="text-sm text-muted-foreground">No tasks recorded.</p>}
-        <BackfillTask entryId={entryId} start={start} end={end} list={list} update={update} />
+        {!live && entryId !== undefined && <BackfillTask entryId={entryId} start={start} end={end} list={list} update={update} />}
       </div>
     </section>
   )
 }
 
-export function JournalTasks({ entry }: { entry: JournalEntry }) {
-  const start = new Date(entry.entryDate).toISOString().slice(0, 10)
-  const end = entry.entryEndDate ?? start
-  const { data, error, mutate } = useSWR(['journal-tasks', entry.id], () => listJournalTasks(entry.id), { fallbackData: entry.taskLists })
+export function JournalTasks({ entry, dateSelection }: { entry?: JournalEntry; dateSelection?: { start: string; end: string } }) {
+  const live = dateSelection !== undefined
+  const start = dateSelection?.start ?? (entry ? new Date(entry.entryDate).toISOString().slice(0, 10) : '')
+  const end = dateSelection?.end ?? entry?.entryEndDate ?? start
+  const validDates = Boolean(start && end && end >= start)
+  const { data: savedData, error: savedError, mutate } = useSWR(entry ? ['journal-tasks', entry.id] : null, () => listJournalTasks(entry!.id), { fallbackData: entry?.taskLists })
+  const { data: dateData, error: dateError } = useSWR(
+    live && validDates ? ['journal-tasks-preview', start, end] : null,
+    ([, firstDay, lastDay]: [string, string, string]) => previewJournalTasks(firstDay, lastDay),
+    { revalidateOnFocus: false },
+  )
+  const data = live ? dateData : savedData
+  const error = live ? dateError : savedError
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null)
   const { data: selectedTask, error: taskError, isLoading: taskLoading, mutate: mutateTask } = useSWR(
     selectedTaskId === null ? null : ['journal-task-editor', selectedTaskId],
@@ -109,19 +119,19 @@ export function JournalTasks({ entry }: { entry: JournalEntry }) {
   const update = (lists: JournalTaskLists) => mutate(lists, { revalidate: false })
 
   return (
-    <section aria-labelledby={`journal-tasks-${entry.id}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
+    <section aria-labelledby={`journal-tasks-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
       <div className="flex flex-col gap-1">
-        <h3 id={`journal-tasks-${entry.id}`} className="font-mono text-xs uppercase tracking-widest text-primary">Tasks in this period</h3>
-        <p className="text-sm leading-relaxed text-muted-foreground">Saved with this entry. Refresh a section to update it. Dates use UTC; older task history may be incomplete.</p>
+        <h3 id={`journal-tasks-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">{live && validDates ? `Tasks for ${start}${end !== start ? ` through ${end}` : ''}` : 'Tasks in this period'}</h3>
+        <p className="text-sm leading-relaxed text-muted-foreground">{live ? `Showing tasks for the selected date.${entry ? ' The open entry is unchanged.' : ''} Dates use UTC; older task history may be incomplete.` : 'Saved with this entry. Refresh a section to update it. Dates use UTC; older task history may be incomplete.'}</p>
       </div>
-      {error ? <p role="alert" className="text-sm text-destructive">Could not load saved tasks.</p> : data === undefined ? <p className="text-sm text-muted-foreground">Loading tasks…</p> : (
+      {live && !validDates ? <p className="text-sm text-muted-foreground">Choose a valid date or date range to see tasks.</p> : error ? <p role="alert" className="text-sm text-destructive">Could not load tasks.</p> : data === undefined ? <p role="status" className="text-sm text-muted-foreground">Loading tasks…</p> : (
         <div className="flex flex-col gap-3">
           {([
             ['Done', 'done', 'bg-journal-3'],
             ['Added', 'added', 'bg-journal-4'],
             ['Overdue', 'overdue', 'bg-journal-5'],
           ] as const).map(([label, list, surface]) => (
-            <TaskSection key={list} entryId={entry.id} start={start} end={end} label={label} list={list} surface={surface} data={data} update={update} onOpenTask={(id) => {
+            <TaskSection key={`${list}-${live ? 'date' : 'entry'}`} entryId={entry?.id} start={start} end={end} label={label} list={list} surface={surface} data={data} update={update} live={live} onOpenTask={(id) => {
               if (id === selectedTaskId) void mutateTask()
               else setSelectedTaskId(id)
             }} />
