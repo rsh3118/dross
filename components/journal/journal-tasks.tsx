@@ -113,7 +113,7 @@ export function JournalTasks({ entry, dateSelection }: { entry?: JournalEntry; d
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null)
   const { data: selectedTask, error: taskError, isLoading: taskLoading, mutate: mutateTask } = useSWR(
     selectedTaskId === null ? null : ['journal-task-editor', selectedTaskId],
-    async ([, id]: [string, number]) => (await listTasks()).find((task) => task.id === id) ?? null,
+    async ([, id]: [string, number]) => (await listTasks({ includeArchived: true })).find((task) => task.id === id) ?? null,
     { revalidateOnFocus: false, revalidateOnReconnect: false },
   )
   const update = (lists: JournalTaskLists) => mutate(lists, { revalidate: false })
@@ -140,7 +140,7 @@ export function JournalTasks({ entry, dateSelection }: { entry?: JournalEntry; d
       )}
       {selectedTaskId !== null && taskLoading && <p role="status" className="text-sm text-muted-foreground">Loading task…</p>}
       {selectedTaskId !== null && (taskError || selectedTask === null) && (
-        <p role="alert" className="text-sm text-destructive">{taskError ? 'Could not load task. Try again.' : 'This task no longer exists or has been archived.'}</p>
+        <p role="alert" className="text-sm text-destructive">{taskError ? 'Could not load task. Try again.' : 'This task no longer exists.'}</p>
       )}
       <TaskSheet task={selectedTask ?? null} onClose={() => {
         void mutateTask(undefined, { revalidate: false })
