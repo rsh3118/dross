@@ -14,13 +14,13 @@ const list = z.array(item).max(200)
 const interactions = z.array(z.object({
   person: item,
   interaction: z.string().trim().max(8000),
-  feelings: item,
+  feelings: z.string().trim().max(8000),
 })).max(200)
 const timeSpent = z.array(z.object({
   activity: z.string().trim().max(8000),
   duration: z.string().trim().max(80).optional(),
   minutes: z.number().int().positive().max(100000).nullable().optional(),
-  feelings: item,
+  feelings: z.string().trim().max(8000),
   notes: z.string().trim().max(8000),
 }).transform(({ duration, minutes, ...record }) => ({
   ...record,

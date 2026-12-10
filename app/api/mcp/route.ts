@@ -52,10 +52,10 @@ const interactionRecordSchema = {
     person: { type: 'string', maxLength: 500 },
     personId: { type: 'integer', minimum: 1, description: 'Optional dossier_people.id for this person.' },
     whatHappened: { type: 'string', maxLength: 500 },
-    howItWent: { type: 'string', maxLength: 500 },
+    howItWent: { type: 'string', maxLength: 8000 },
     followUp: { type: 'string', maxLength: 2000 },
     interaction: { type: 'string', maxLength: 500, description: 'Legacy alias for whatHappened.' },
-    feelings: { type: 'string', maxLength: 500, description: 'Legacy alias for howItWent.' },
+    feelings: { type: 'string', maxLength: 8000, description: 'Legacy alias for howItWent.' },
   },
   anyOf: [{ required: ['whatHappened', 'howItWent'] }, { required: ['interaction', 'feelings'] }],
 }
@@ -66,7 +66,7 @@ const timeSpentRecordSchema = {
     activity: { type: 'string', maxLength: 500 },
     duration: { type: 'string', maxLength: 80, description: 'Short free-text duration, such as “30 min” or “an hour”.' },
     minutes: { type: ['integer', 'null'], minimum: 1, maximum: 100000, description: 'Legacy field; use duration for new entries.' },
-    feelings: { type: 'string', maxLength: 500 },
+    feelings: { type: 'string', maxLength: 8000 },
     notes: { type: 'string', maxLength: 8000 },
   },
 }
@@ -195,10 +195,10 @@ const journalInteractionSchema = z.object({
   person: z.string().trim().min(1).max(500),
   personId: z.number().int().positive().optional(),
   whatHappened: z.string().trim().max(500).optional(),
-  howItWent: z.string().trim().max(500).optional(),
+  howItWent: z.string().trim().max(8000).optional(),
   followUp: z.string().trim().max(2000).optional(),
   interaction: z.string().trim().max(500).optional(),
-  feelings: z.string().trim().max(500).optional(),
+  feelings: z.string().trim().max(8000).optional(),
 }).refine((record) => Boolean(record.whatHappened && record.howItWent) || Boolean(record.interaction && record.feelings), {
   message: 'Provide whatHappened and howItWent (or legacy interaction and feelings).',
 })
@@ -213,7 +213,7 @@ const journalTrackingPatchSchema = {
     activity: z.string().trim().max(500),
     duration: z.string().trim().max(80).optional(),
     minutes: z.number().int().positive().max(100000).nullable().optional(),
-    feelings: z.string().trim().max(500),
+    feelings: z.string().trim().max(8000),
     notes: z.string().trim().max(8000),
   }).transform(({ duration, minutes, ...record }) => ({
     ...record,

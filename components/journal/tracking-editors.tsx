@@ -51,7 +51,10 @@ export function TrackingEditors({
                   <Textarea aria-label="Interaction" aria-describedby={`interaction-limit-${index}`} maxLength={8000} value={item.interaction} onChange={(event) => onInteractionsChange(interactions.map((record, i) => i === index ? { ...record, interaction: event.target.value } : record))} placeholder="What did you do together?" rows={3} className="min-w-0 field-sizing-fixed resize-y" />
                   <p id={`interaction-limit-${index}`} className="text-sm text-muted-foreground">{item.interaction.length.toLocaleString()} / 8,000 characters{item.interaction.length >= 8000 ? ' — limit reached' : ''}</p>
                 </div>
-                <Textarea aria-label="How you felt" maxLength={500} rows={3} value={item.feelings} onChange={(event) => onInteractionsChange(interactions.map((record, i) => i === index ? { ...record, feelings: event.target.value } : record))} placeholder="How did you feel?" />
+                <div className="flex flex-col gap-1">
+                  <Textarea aria-label="How you felt" aria-describedby={`interaction-feelings-limit-${index}`} maxLength={8000} rows={3} value={item.feelings} onChange={(event) => onInteractionsChange(interactions.map((record, i) => i === index ? { ...record, feelings: event.target.value } : record))} placeholder="How did you feel?" />
+                  <p id={`interaction-feelings-limit-${index}`} className="text-sm text-muted-foreground">{item.feelings.length.toLocaleString()} / 8,000 characters{item.feelings.length >= 8000 ? ' — limit reached' : ''}</p>
+                </div>
               </fieldset>
             ))}
           </div>
@@ -85,7 +88,10 @@ export function TrackingEditors({
                   <p id={`activity-limit-${index}`} className="text-sm text-muted-foreground">{item.activity.length.toLocaleString()} / 8,000 characters{item.activity.length >= 8000 ? ' — limit reached' : ''}</p>
                 </div>
                 <Input aria-label="Time spent (optional)" value={item.duration ?? (item.minutes ? `${item.minutes} min` : '')} onChange={(event) => onTimeSpentChange(timeSpent.map((record, i) => i === index ? { ...record, duration: event.target.value, minutes: undefined } : record))} placeholder="30 min, 1 hour, or a short note" maxLength={80} />
-                <Textarea aria-label="How you felt about the time" maxLength={500} rows={3} value={item.feelings} onChange={(event) => onTimeSpentChange(timeSpent.map((record, i) => i === index ? { ...record, feelings: event.target.value } : record))} placeholder="How did that time feel?" />
+                <div className="flex flex-col gap-1">
+                  <Textarea aria-label="How you felt about the time" aria-describedby={`activity-feelings-limit-${index}`} maxLength={8000} rows={3} value={item.feelings} onChange={(event) => onTimeSpentChange(timeSpent.map((record, i) => i === index ? { ...record, feelings: event.target.value } : record))} placeholder="How did that time feel?" />
+                  <p id={`activity-feelings-limit-${index}`} className="text-sm text-muted-foreground">{item.feelings.length.toLocaleString()} / 8,000 characters{item.feelings.length >= 8000 ? ' — limit reached' : ''}</p>
+                </div>
                 <Input aria-label="Notes about this activity" value={item.notes} onChange={(event) => onTimeSpentChange(timeSpent.map((record, i) => i === index ? { ...record, notes: event.target.value } : record))} placeholder="Notes (optional)" />
               </fieldset>
             ))}
