@@ -351,7 +351,9 @@ export function TaskSheet({
             )}
           </div>
 
-          <AssociationEditor type="task" id={task.id} />
+          {task.archivedAt ? (
+            <p className="text-sm text-muted-foreground">This task is archived. Its planning associations cannot be edited.</p>
+          ) : <AssociationEditor type="task" id={task.id} />}
 
           <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2.5">
             <div className="flex items-center gap-2">

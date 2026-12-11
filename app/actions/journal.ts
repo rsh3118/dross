@@ -14,13 +14,13 @@ const list = z.array(item).max(200)
 const interactions = z.array(z.object({
   person: item,
   interaction: z.string().trim().max(8000),
-  feelings: item,
+  feelings: z.string().trim().max(8000),
 })).max(200)
 const timeSpent = z.array(z.object({
   activity: z.string().trim().max(8000),
   duration: z.string().trim().max(80).optional(),
   minutes: z.number().int().positive().max(100000).nullable().optional(),
-  feelings: item,
+  feelings: z.string().trim().max(8000),
   notes: z.string().trim().max(8000),
 }).transform(({ duration, minutes, ...record }) => ({
   ...record,
@@ -68,9 +68,10 @@ export async function listJournal() {
     .orderBy(desc(journalEntries.entryDate))
 }
 
-export async function createJournalEntry(rawType: JournalType, startDate: string, endDate?: string) {
+export async function createJournalEntry(rawType: JournalType, startDate: string, endDate?: string, raw: z.input<typeof savePatch> = {}) {
   const userId = await getUserId()
   const type = z.enum(['daily', 'relationship']).parse(rawType)
+  const data = savePatch.parse(raw)
   const start = z.iso.date().parse(startDate)
   const end = endDate ? z.iso.date().parse(endDate) : start
   if (end < start) throw new Error('The end date must be on or after the start date.')
@@ -81,7 +82,9 @@ export async function createJournalEntry(rawType: JournalType, startDate: string
       type,
       entryDate: new Date(`${start}T00:00:00.000Z`),
       entryEndDate: end === start ? null : end,
-      body: emptyBodyFor(type),
+      title: data.title ?? null,
+      summary: data.summary ?? null,
+      body: { ...emptyBodyFor(type), ...data.body } as JournalBody,
       taskLists,
     }).returning()
     revalidate()

@@ -44,6 +44,7 @@ export function JournalView({ entries, initialEntryId, initialTab }: { entries: 
   const [localEntry, setLocalEntry] = useState<JournalEntry | null>(null)
   const [creating, setCreating] = useState(false)
   const [taskDate, setTaskDate] = useState<DateSelection | undefined>()
+  const [createPending, startCreate] = useTransition()
   const { mutate } = useSWRConfig()
 
   const byType = useMemo(() => {
@@ -74,22 +75,47 @@ export function JournalView({ entries, initialEntryId, initialTab }: { entries: 
     await mutate(['journal-tasks', entry.id], entry.taskLists, { revalidate: false })
   }
 
-  const entryControls = selected && !creating ? (
-    <EntryDateForm key={`${selected.id}-${new Date(selected.entryDate).toISOString()}-${selected.entryEndDate ?? ''}`} entry={selected} type={tab} onSaved={savedEntry} onDateChange={setTaskDate} />
+  function cancelCreation() {
+    setCreating(false)
+    setTaskDate(undefined)
+  }
+
+  function createEntry(patch: { summary?: string; body: DailyJournalBody | BoojibooJournalBody }) {
+    if (!taskDate?.start || !taskDate.end || taskDate.end < taskDate.start || createPending) return
+    startCreate(async () => {
+      try {
+        const row = await createJournalEntry(tab, taskDate.start, taskDate.end, patch)
+        if ('error' in row) {
+          toast.error(row.error)
+          return
+        }
+        await savedEntry(row)
+        toast.success('New entry created')
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Could not create entry')
+      }
+    })
+  }
+
+  const entryControls = creating ? (
+    <EntryDateForm initialStartDate={taskDate?.start} onSaved={savedEntry} onDateChange={setTaskDate} />
+  ) : selected ? (
+    <EntryDateForm key={`${selected.id}-${new Date(selected.entryDate).toISOString()}-${selected.entryEndDate ?? ''}`} entry={selected} onSaved={savedEntry} onDateChange={setTaskDate} />
   ) : null
+  const creation = creating ? { onCreate: createEntry, onCancel: cancelCreation, pending: createPending, validDates: Boolean(taskDate?.start && taskDate.end && taskDate.end >= taskDate.start) } : undefined
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex w-fit items-center gap-1 rounded-md border bg-card p-0.5">
           {JOURNAL_TABS.map((t) => (
-            <Button key={t.value} variant={tab === t.value ? 'secondary' : 'ghost'} size="sm" onClick={() => selectEntry(t.value, entries.find((entry) => entry.type === t.value)?.id ?? null)} aria-pressed={tab === t.value}>
+            <Button key={t.value} variant={tab === t.value ? 'secondary' : 'ghost'} size="sm" disabled={createPending} onClick={() => selectEntry(t.value, entries.find((entry) => entry.type === t.value)?.id ?? null)} aria-pressed={tab === t.value}>
               {t.label}
             </Button>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {byType.length > 0 && <EntryPicker entries={byType} selectedId={selected?.id ?? null} onSelect={(id) => selectEntry(tab, id)} />}
+          {byType.length > 0 && !createPending && <EntryPicker entries={byType} selectedId={selected?.id ?? null} onSelect={(id) => selectEntry(tab, id)} />}
           {tab === 'relationship' && (
             <a href="/api/journal/export" download="boojiboo-appreciations.txt" className={cn(buttonVariants({ variant: 'outline' }), 'shrink-0 whitespace-nowrap')}>
               <Download className="size-4" /> Download appreciations
@@ -101,21 +127,12 @@ export function JournalView({ entries, initialEntryId, initialTab }: { entries: 
         </div>
       </div>
 
-      {creating ? (
-        <>
-          <EntryDateForm type={tab} initialStartDate={taskDate?.start} onSaved={savedEntry} onDateChange={setTaskDate} onCancel={() => { setCreating(false); setTaskDate(undefined) }} />
-          <JournalTasks dateSelection={taskDate} />
-        </>
-      ) : selected ? (
+      {creating || selected ? (
         <div className="flex min-w-0 flex-col gap-6">
-          {selected.type === 'daily' ? (
-            <DailyEditor key={selected.id} entry={selected} entryControls={entryControls} taskDate={taskDate} />
+          {tab === 'daily' ? (
+            <DailyEditor key={creating ? 'new-daily' : selected!.id} entry={creating ? undefined : selected!} entryControls={entryControls} taskDate={taskDate} creation={creation} />
           ) : (
-            <>
-              {entryControls}
-              <JournalTasks key={`tasks-${selected.id}-${new Date(selected.entryDate).toISOString()}-${selected.entryEndDate ?? ''}`} entry={selected} dateSelection={taskDate} />
-              <RelationshipEditor key={selected.id} entry={selected} />
-            </>
+            <RelationshipEditor key={creating ? 'new-relationship' : selected!.id} entry={creating ? undefined : selected!} entryControls={entryControls} taskDate={taskDate} creation={creation} />
           )}
         </div>
       ) : <EmptyState tab={tab} />}
@@ -123,7 +140,7 @@ export function JournalView({ entries, initialEntryId, initialTab }: { entries: 
   )
 }
 
-function EntryDateForm({ entry, type, initialStartDate, onSaved, onCancel, onDateChange }: { entry?: JournalEntry; type: Tab; initialStartDate?: string; onSaved: (entry: JournalEntry) => Promise<void>; onCancel?: () => void; onDateChange: (date: DateSelection | undefined) => void }) {
+function EntryDateForm({ entry, initialStartDate, onSaved, onDateChange }: { entry?: JournalEntry; initialStartDate?: string; onSaved: (entry: JournalEntry) => Promise<void>; onDateChange: (date: DateSelection | undefined) => void }) {
   const [startDate, setStartDate] = useState(() => entry ? new Date(entry.entryDate).toISOString().slice(0, 10) : initialStartDate ?? '')
   const [endDate, setEndDate] = useState(entry?.entryEndDate ?? '')
   const [rangeEntry, setRangeEntry] = useState(Boolean(entry?.entryEndDate))
@@ -142,15 +159,10 @@ function EntryDateForm({ entry, type, initialStartDate, onSaved, onCancel, onDat
   function save() {
     startTransition(async () => {
       try {
-        const row = entry
-          ? await updateJournalEntryDates(entry.id, startDate, rangeEntry ? endDate : undefined)
-          : await createJournalEntry(type, startDate, rangeEntry ? endDate : undefined)
-        if ('error' in row) {
-          toast.error(row.error)
-          return
-        }
+        if (!entry) return
+        const row = await updateJournalEntryDates(entry.id, startDate, rangeEntry ? endDate : undefined)
         await onSaved(row)
-        toast.success(entry ? 'Entry date saved' : 'New entry created')
+        toast.success('Entry date saved')
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Could not save entry date')
       }
@@ -167,10 +179,9 @@ function EntryDateForm({ entry, type, initialStartDate, onSaved, onCancel, onDat
           <label htmlFor="range-entry" className="text-sm">Range entry</label>
         </div>
         {rangeEntry && <label className="flex flex-col gap-1 text-sm">Through<Input type="date" min={startDate} value={endDate} onChange={(event) => changeDates(startDate, event.target.value, rangeEntry)} disabled={pending} /></label>}
-        <Button onClick={save} disabled={pending || invalidDates || Boolean(unchanged)}>{entry ? 'Save date' : 'Create entry'}</Button>
-        {onCancel && <Button variant="outline" onClick={onCancel} disabled={pending}>Cancel</Button>}
+        {entry && <Button type="button" onClick={save} disabled={pending || invalidDates || Boolean(unchanged)}>Save date</Button>}
       </div>
-      <p className="text-sm text-muted-foreground">{entry ? 'Tasks preview as you change the date. Save to move this entry and update its task snapshot.' : 'Choose a day or range to preview tasks before creating your entry.'}</p>
+      <p className="text-sm text-muted-foreground">{entry ? 'Tasks preview as you change the date. Save to move this entry and update its task snapshot.' : 'Choose a day or range for this entry. Tasks update below.'}</p>
     </section>
   )
 }
@@ -316,6 +327,7 @@ function ArchiveButton({ id, label }: { id: number; label: string }) {
   const [pending, startTransition] = useTransition()
   return (
     <Button
+      type="button"
       variant="ghost"
       size="icon"
       aria-label={label}
@@ -332,19 +344,30 @@ function ArchiveButton({ id, label }: { id: number; label: string }) {
   )
 }
 
+type CreationControls = {
+  onCreate: (patch: { summary?: string; body: DailyJournalBody | BoojibooJournalBody }) => void
+  onCancel: () => void
+  pending: boolean
+  validDates: boolean
+}
+
 function EditorShell({
   id,
   eyebrow,
   header,
   children,
+  onSubmit,
+  pending,
 }: {
-  id: number
+  id?: number
   eyebrow: string
   header: React.ReactNode
   children: React.ReactNode
+  onSubmit?: () => void
+  pending?: boolean
 }) {
   return (
-    <div className="flex flex-col gap-6 rounded-lg border border-primary/20 bg-journal-1 p-4 md:p-6">
+    <form onSubmit={(event) => { event.preventDefault(); onSubmit?.() }} className="flex flex-col gap-6 rounded-lg border border-primary/20 bg-journal-1 p-4 md:p-6">
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1 min-w-0">
           <span className="font-mono text-[10px] uppercase tracking-widest text-primary">
@@ -352,22 +375,36 @@ function EditorShell({
           </span>
           {header}
         </div>
-        <ArchiveButton id={id} label="Archive entry" />
+        {id !== undefined && <ArchiveButton id={id} label="Archive entry" />}
       </div>
-      {children}
+      <fieldset disabled={pending} className="flex min-w-0 flex-col gap-6">
+        {children}
+      </fieldset>
+    </form>
+  )
+}
+
+function CreateActions({ creation }: { creation?: CreationControls }) {
+  if (!creation) return null
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button type="submit" disabled={creation.pending || !creation.validDates}>{creation.pending ? 'Creating…' : 'Create entry'}</Button>
+      <Button type="button" variant="outline" onClick={creation.onCancel} disabled={creation.pending}>Cancel</Button>
+      <p className="text-sm text-muted-foreground">Your reflection and task snapshot will be saved together.</p>
     </div>
   )
 }
 
-function DailyEditor({ entry, entryControls, taskDate }: { entry: JournalEntry; entryControls: React.ReactNode; taskDate?: { start: string; end: string } }) {
-  const initial = (entry.body ?? {}) as Partial<DailyJournalBody>
-  const [summary, setSummary] = useState(entry.summary ?? '')
+function DailyEditor({ entry, entryControls, taskDate, creation }: { entry?: JournalEntry; entryControls: React.ReactNode; taskDate?: DateSelection; creation?: CreationControls }) {
+  const initial = (entry?.body ?? {}) as Partial<DailyJournalBody>
+  const [summary, setSummary] = useState(entry?.summary ?? '')
   const [body, setBody] = useState<DailyJournalBody>({ ...emptyDailyBody(), ...initial })
   const [, startTransition] = useTransition()
   const pendingSave = useRef<{ summary?: string; body?: DailyJournalBody } | null>(null)
   const saving = useRef(false)
 
   const persist = (patch: { summary?: string; body?: DailyJournalBody }) => {
+    if (!entry) return
     pendingSave.current = { ...pendingSave.current, ...patch }
     if (saving.current) return
     saving.current = true
@@ -409,8 +446,10 @@ function DailyEditor({ entry, entryControls, taskDate }: { entry: JournalEntry; 
 
   return (
     <EditorShell
-      id={entry.id}
-      eyebrow={entryDateLabel(entry)}
+      id={entry?.id}
+      eyebrow={entry ? entryDateLabel(entry) : 'New entry'}
+      pending={creation?.pending}
+      onSubmit={creation ? () => creation.onCreate({ summary, body }) : undefined}
       header={(
         <div className="flex items-center gap-2">
           <Sparkles className="dross-spin size-4 text-primary" aria-hidden="true" />
@@ -419,20 +458,20 @@ function DailyEditor({ entry, entryControls, taskDate }: { entry: JournalEntry; 
       )}
     >
       {entryControls}
-      <JournalTasks key={`${entry.id}-${new Date(entry.entryDate).toISOString()}-${entry.entryEndDate ?? ''}`} entry={entry} dateSelection={taskDate} />
-      <section aria-labelledby={`feelings-${entry.id}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
-        <h3 id={`feelings-${entry.id}`} className="font-mono text-xs uppercase tracking-widest text-primary">Feelings &amp; the day</h3>
+      <JournalTasks key={entry ? `${entry.id}-${new Date(entry.entryDate).toISOString()}-${entry.entryEndDate ?? ''}` : 'new-tasks'} entry={entry} dateSelection={taskDate} />
+      <section aria-labelledby={`feelings-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
+        <h3 id={`feelings-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">Feelings &amp; the day</h3>
         <ListEditor surface={3} title="Big feelings today" items={body.feelings} onChange={(next) => updateList('feelings', next)} placeholder="Name a feeling…" />
         <div className="flex flex-col gap-2">
-          <label htmlFor={`day-${entry.id}`} className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">How did the day go?</label>
-          <Input id={`day-${entry.id}`} value={summary} onChange={(e) => setSummary(e.target.value)} onBlur={() => { if (summary !== (entry.summary ?? '')) persist({ summary }) }} placeholder="One line on the day overall…" />
+          <label htmlFor={`day-${entry?.id ?? 'new'}`} className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">How did the day go?</label>
+          <Input id={`day-${entry?.id ?? 'new'}`} value={summary} maxLength={4000} onChange={(e) => setSummary(e.target.value)} onBlur={() => { if (entry && summary !== (entry.summary ?? '')) persist({ summary }) }} placeholder="One line on the day overall…" />
         </div>
         <ListEditor surface={4} title="What went well" items={body.wentWell} onChange={(next) => updateList('wentWell', next)} placeholder="A win, big or small…" tone="positive" />
         <ListEditor surface={5} title="What didn’t go well" items={body.wentPoorly} onChange={(next) => updateList('wentPoorly', next)} placeholder="A snag or regret…" tone="negative" />
       </section>
 
-      <section aria-labelledby={`lessons-${entry.id}`} className="flex flex-col gap-5 rounded-md border border-primary/20 bg-journal-3 p-4 md:p-5">
-        <h3 id={`lessons-${entry.id}`} className="font-mono text-xs uppercase tracking-widest text-primary">Lessons</h3>
+      <section aria-labelledby={`lessons-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/20 bg-journal-3 p-4 md:p-5">
+        <h3 id={`lessons-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">Lessons</h3>
         <div className="flex flex-col gap-6">
           <ListEditor surface={4} title="Short term" items={body.lessonsShort} onChange={(next) => updateList('lessonsShort', next)} placeholder="For this week…" />
           <ListEditor surface={5} title="Medium term" items={body.lessonsMedium} onChange={(next) => updateList('lessonsMedium', next)} placeholder="For this season…" />
@@ -446,27 +485,32 @@ function DailyEditor({ entry, entryControls, taskDate }: { entry: JournalEntry; 
         onInteractionsChange={updateInteractions}
         onTimeSpentChange={updateTimeSpent}
       />
+      <CreateActions creation={creation} />
     </EditorShell>
   )
 }
 
-function RelationshipEditor({ entry }: { entry: JournalEntry }) {
-  const initial = (entry.body ?? {}) as Partial<BoojibooJournalBody>
+function RelationshipEditor({ entry, entryControls, taskDate, creation }: { entry?: JournalEntry; entryControls: React.ReactNode; taskDate?: DateSelection; creation?: CreationControls }) {
+  const initial = (entry?.body ?? {}) as Partial<BoojibooJournalBody>
   const [body, setBody] = useState<BoojibooJournalBody>({ ...emptyRelationshipBody(), ...initial })
   const [, startTransition] = useTransition()
 
   const updateList = (key: keyof BoojibooJournalBody, next: string[]) => {
     const nextBody = { ...body, [key]: next }
     setBody(nextBody)
-    startTransition(async () => {
-      await saveJournalEntry(entry.id, { body: nextBody })
-    })
+    if (entry) {
+      startTransition(async () => {
+        await saveJournalEntry(entry.id, { body: nextBody })
+      })
+    }
   }
 
   return (
     <EditorShell
-      id={entry.id}
-      eyebrow={entryDateLabel(entry)}
+      id={entry?.id}
+      eyebrow={entry ? entryDateLabel(entry) : 'New entry'}
+      pending={creation?.pending}
+      onSubmit={creation ? () => creation.onCreate({ body }) : undefined}
       header={(
         <div className="flex min-w-0 items-center gap-2">
           <Sparkles className="dross-spin size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -474,6 +518,8 @@ function RelationshipEditor({ entry }: { entry: JournalEntry }) {
         </div>
       )}
     >
+      {entryControls}
+      <JournalTasks key={entry ? `${entry.id}-${new Date(entry.entryDate).toISOString()}-${entry.entryEndDate ?? ''}` : 'new-tasks'} entry={entry} dateSelection={taskDate} />
       <section aria-label="Boojiboo reflection" className="flex flex-col gap-5 rounded-md border border-primary/20 bg-journal-2 p-4 md:p-5">
         <ListEditor surface={3} title="What went well" items={body.wentWell} onChange={(next) => updateList('wentWell', next)} placeholder="A good moment…" tone="positive" />
         <ListEditor surface={4} title="What went bad" items={body.wentBad} onChange={(next) => updateList('wentBad', next)} placeholder="A hard moment…" tone="negative" />
@@ -491,6 +537,7 @@ function RelationshipEditor({ entry }: { entry: JournalEntry }) {
           tone="positive"
         />
       </section>
+      <CreateActions creation={creation} />
     </EditorShell>
   )
 }
