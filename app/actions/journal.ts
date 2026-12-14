@@ -15,6 +15,8 @@ const interactions = z.array(z.object({
   person: item,
   interaction: z.string().trim().max(8000),
   feelings: z.string().trim().max(8000),
+  learnedAboutPerson: z.string().trim().max(8000).optional(),
+  followUpActionItems: z.string().trim().max(8000).optional(),
 })).max(200)
 const timeSpent = z.array(z.object({
   activity: z.string().trim().max(8000),
@@ -30,6 +32,14 @@ const timeSpent = z.array(z.object({
 // Permissive union: only the keys relevant to a given journal type are sent.
 const bodySchema = z
   .object({
+    positiveFeelings: z.array(z.object({ feeling: item, when: item, why: item })).max(200).optional(),
+    negativeFeelings: z.array(z.object({ feeling: item, when: item, why: item })).max(200).optional(),
+    reflectionsAboutMyself: list.optional(),
+    reflectionsAboutMyWorld: list.optional(),
+    learnedAboutMyself: list.optional(),
+    learnedAboutWorld: list.optional(),
+    anxiousAbout: list.optional(),
+    excitedAbout: list.optional(),
     feelings: list.optional(),
     wentWell: list.optional(),
     wentPoorly: list.optional(),

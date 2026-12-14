@@ -8,12 +8,14 @@ import type {
 // import from client components.
 
 export const emptyDailyBody = (): DailyJournalBody => ({
-  feelings: [],
-  wentWell: [],
-  wentPoorly: [],
-  lessonsShort: [],
-  lessonsMedium: [],
-  lessonsLong: [],
+  positiveFeelings: [],
+  negativeFeelings: [],
+  reflectionsAboutMyself: [],
+  reflectionsAboutMyWorld: [],
+  learnedAboutMyself: [],
+  learnedAboutWorld: [],
+  anxiousAbout: [],
+  excitedAbout: [],
   interactions: [],
   timeSpent: [],
 })
