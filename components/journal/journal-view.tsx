@@ -21,6 +21,7 @@ import {
   emptyDailyBody,
   emptyRelationshipBody,
   formatEntryDate,
+  journalExperiencesFromBody,
 } from '@/lib/journal'
 import { cn } from '@/lib/utils'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -433,14 +434,8 @@ function DailyEditor({ entry, entryControls, taskDate, creation }: { entry?: Jou
     persist({ body: nextBody })
   }
 
-  const updateInteractions = (interactions: DailyJournalBody['interactions']) => {
-    const nextBody = { ...body, interactions }
-    setBody(nextBody)
-    persist({ body: nextBody })
-  }
-
-  const updateTimeSpent = (timeSpent: DailyJournalBody['timeSpent']) => {
-    const nextBody = { ...body, timeSpent }
+  const updateExperiences = (experiences: NonNullable<DailyJournalBody['experiences']>) => {
+    const nextBody = { ...body, experiences }
     setBody(nextBody)
     persist({ body: nextBody })
   }
@@ -461,10 +456,8 @@ function DailyEditor({ entry, entryControls, taskDate, creation }: { entry?: Jou
       {entryControls}
       <JournalTasks key={entry ? `${entry.id}-${new Date(entry.entryDate).toISOString()}-${entry.entryEndDate ?? ''}` : 'new-tasks'} entry={entry} dateSelection={taskDate} />
       <TrackingEditors
-        interactions={body.interactions ?? []}
-        timeSpent={body.timeSpent ?? []}
-        onInteractionsChange={updateInteractions}
-        onTimeSpentChange={updateTimeSpent}
+        experiences={journalExperiencesFromBody(body)}
+        onExperiencesChange={updateExperiences}
       />
 
       <section aria-labelledby={`feelings-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">

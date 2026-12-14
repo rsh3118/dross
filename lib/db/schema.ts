@@ -522,9 +522,21 @@ export type JournalTimeSpent = {
   notes: string
 }
 
+export type JournalExperience = {
+  person?: string
+  personId?: number
+  whatHappened?: string
+  howItWent?: string
+  learned?: string
+  followUpActionItems?: string
+  duration?: string
+  notes?: string
+}
+
 export type JournalTrackingBody = {
   interactions: JournalInteraction[]
   timeSpent: JournalTimeSpent[]
+  experiences?: JournalExperience[]
 }
 
 export type DailyJournalBody = JournalTrackingBody & {
