@@ -1,5 +1,6 @@
 import type {
   DailyJournalBody,
+  JournalExperience,
   JournalType,
   BoojibooJournalBody,
 } from '@/lib/db/schema'
@@ -19,6 +20,27 @@ export const emptyDailyBody = (): DailyJournalBody => ({
   interactions: [],
   timeSpent: [],
 })
+
+export function journalExperiencesFromBody(body: Pick<DailyJournalBody, 'interactions' | 'timeSpent' | 'experiences'>): JournalExperience[] {
+  if (body.experiences !== undefined) return body.experiences
+
+  return [
+    ...(body.timeSpent ?? []).map((item) => ({
+      whatHappened: item.activity,
+      howItWent: item.feelings,
+      duration: item.duration ?? (item.minutes ? `${item.minutes} min` : ''),
+      notes: item.notes,
+    })),
+    ...(body.interactions ?? []).map((item) => ({
+      person: item.person,
+      personId: item.personId,
+      whatHappened: item.whatHappened ?? item.interaction,
+      howItWent: item.howItWent ?? item.feelings,
+      learned: item.learnedAboutPerson,
+      followUpActionItems: item.followUpActionItems ?? item.followUp,
+    })),
+  ]
+}
 
 export const emptyRelationshipBody = (): BoojibooJournalBody => ({
   wentWell: [],

@@ -13,10 +13,24 @@ const item = z.string().trim().max(500)
 const list = z.array(item).max(200)
 const interactions = z.array(z.object({
   person: item,
+  personId: z.number().int().positive().optional(),
+  whatHappened: z.string().trim().max(8000).optional(),
+  howItWent: z.string().trim().max(8000).optional(),
   interaction: z.string().trim().max(8000),
   feelings: z.string().trim().max(8000),
   learnedAboutPerson: z.string().trim().max(8000).optional(),
   followUpActionItems: z.string().trim().max(8000).optional(),
+  followUp: z.string().trim().max(2000).optional(),
+})).max(200)
+const experiences = z.array(z.object({
+  person: z.string().trim().max(500).optional(),
+  personId: z.number().int().positive().optional(),
+  whatHappened: z.string().trim().max(8000).optional(),
+  howItWent: z.string().trim().max(8000).optional(),
+  learned: z.string().trim().max(8000).optional(),
+  followUpActionItems: z.string().trim().max(8000).optional(),
+  duration: z.string().trim().max(80).optional(),
+  notes: z.string().trim().max(8000).optional(),
 })).max(200)
 const timeSpent = z.array(z.object({
   activity: z.string().trim().max(8000),
@@ -55,6 +69,7 @@ const bodySchema = z
     lessonsLong: list.optional(),
     interactions: interactions.optional(),
     timeSpent: timeSpent.optional(),
+    experiences: experiences.optional(),
     details: z.string().trim().max(8000).optional(),
   })
   .strip()
