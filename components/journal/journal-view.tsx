@@ -27,6 +27,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { ListEditor } from './list-editor'
+import { FeelingsEditor } from './feelings-editor'
 import { TrackingEditors } from './tracking-editors'
 import { JournalTasks } from './journal-tasks'
 
@@ -459,32 +460,34 @@ function DailyEditor({ entry, entryControls, taskDate, creation }: { entry?: Jou
     >
       {entryControls}
       <JournalTasks key={entry ? `${entry.id}-${new Date(entry.entryDate).toISOString()}-${entry.entryEndDate ?? ''}` : 'new-tasks'} entry={entry} dateSelection={taskDate} />
-      <section aria-labelledby={`feelings-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
-        <h3 id={`feelings-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">Feelings &amp; the day</h3>
-        <ListEditor surface={3} title="Big feelings today" items={body.feelings} onChange={(next) => updateList('feelings', next)} placeholder="Name a feeling…" />
-        <div className="flex flex-col gap-2">
-          <label htmlFor={`day-${entry?.id ?? 'new'}`} className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">How did the day go?</label>
-          <Input id={`day-${entry?.id ?? 'new'}`} value={summary} maxLength={4000} onChange={(e) => setSummary(e.target.value)} onBlur={() => { if (entry && summary !== (entry.summary ?? '')) persist({ summary }) }} placeholder="One line on the day overall…" />
-        </div>
-        <ListEditor surface={4} title="What went well" items={body.wentWell} onChange={(next) => updateList('wentWell', next)} placeholder="A win, big or small…" tone="positive" />
-        <ListEditor surface={5} title="What didn’t go well" items={body.wentPoorly} onChange={(next) => updateList('wentPoorly', next)} placeholder="A snag or regret…" tone="negative" />
-      </section>
-
-      <section aria-labelledby={`lessons-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/20 bg-journal-3 p-4 md:p-5">
-        <h3 id={`lessons-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">Lessons</h3>
-        <div className="flex flex-col gap-6">
-          <ListEditor surface={4} title="Short term" items={body.lessonsShort} onChange={(next) => updateList('lessonsShort', next)} placeholder="For this week…" />
-          <ListEditor surface={5} title="Medium term" items={body.lessonsMedium} onChange={(next) => updateList('lessonsMedium', next)} placeholder="For this season…" />
-          <ListEditor surface={6} title="Long term" items={body.lessonsLong} onChange={(next) => updateList('lessonsLong', next)} placeholder="For life…" />
-        </div>
-      </section>
-
       <TrackingEditors
         interactions={body.interactions ?? []}
         timeSpent={body.timeSpent ?? []}
         onInteractionsChange={updateInteractions}
         onTimeSpentChange={updateTimeSpent}
       />
+
+      <section aria-labelledby={`feelings-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
+        <h3 id={`feelings-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">Feelings &amp; the day</h3>
+        <FeelingsEditor title="Positive feelings" tone="positive" entries={body.positiveFeelings ?? []} onChange={(next) => { const nextBody = { ...body, positiveFeelings: next }; setBody(nextBody); persist({ body: nextBody }) }} />
+        <FeelingsEditor title="Negative feelings" tone="negative" entries={body.negativeFeelings ?? []} onChange={(next) => { const nextBody = { ...body, negativeFeelings: next }; setBody(nextBody); persist({ body: nextBody }) }} />
+        <div className="flex flex-col gap-2">
+          <label htmlFor={`day-${entry?.id ?? 'new'}`} className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">How did the day go?</label>
+          <Input id={`day-${entry?.id ?? 'new'}`} value={summary} maxLength={4000} onChange={(e) => setSummary(e.target.value)} onBlur={() => { if (entry && summary !== (entry.summary ?? '')) persist({ summary }) }} placeholder="One line on the day overall…" />
+        </div>
+      </section>
+
+      <section aria-labelledby={`lessons-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/20 bg-journal-3 p-4 md:p-5">
+        <h3 id={`lessons-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">Lessons and Reflections</h3>
+        <div className="flex flex-col gap-6">
+          <ListEditor surface={4} title="Reflections about myself" items={body.reflectionsAboutMyself} onChange={(next) => updateList('reflectionsAboutMyself', next)} placeholder="What am I noticing about myself?" />
+          <ListEditor surface={5} title="Reflections about my world" items={body.reflectionsAboutMyWorld} onChange={(next) => updateList('reflectionsAboutMyWorld', next)} placeholder="What am I noticing about the world around me?" />
+          <ListEditor surface={6} title="What did I learn about myself?" items={body.learnedAboutMyself} onChange={(next) => updateList('learnedAboutMyself', next)} placeholder="An insight about myself…" />
+          <ListEditor surface={4} title="What did I learn about the world?" items={body.learnedAboutWorld} onChange={(next) => updateList('learnedAboutWorld', next)} placeholder="An insight about the world…" />
+          <ListEditor surface={5} title="What am I anxious about?" items={body.anxiousAbout} onChange={(next) => updateList('anxiousAbout', next)} placeholder="What is on my mind?" tone="negative" />
+          <ListEditor surface={6} title="What am I excited about?" items={body.excitedAbout} onChange={(next) => updateList('excitedAbout', next)} placeholder="What am I looking forward to?" tone="positive" />
+        </div>
+      </section>
       <CreateActions creation={creation} />
     </EditorShell>
   )

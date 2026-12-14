@@ -504,6 +504,14 @@ export type JournalInteraction = {
   whatHappened?: string
   howItWent?: string
   followUp?: string
+  learnedAboutPerson?: string
+  followUpActionItems?: string
+}
+
+export type JournalFeeling = {
+  feeling: string
+  when: string
+  why: string
 }
 
 export type JournalTimeSpent = {
@@ -520,12 +528,20 @@ export type JournalTrackingBody = {
 }
 
 export type DailyJournalBody = JournalTrackingBody & {
-  feelings: string[]
-  wentWell: string[]
-  wentPoorly: string[]
-  lessonsShort: string[]
-  lessonsMedium: string[]
-  lessonsLong: string[]
+  positiveFeelings: JournalFeeling[]
+  negativeFeelings: JournalFeeling[]
+  reflectionsAboutMyself: string[]
+  reflectionsAboutMyWorld: string[]
+  learnedAboutMyself: string[]
+  learnedAboutWorld: string[]
+  anxiousAbout: string[]
+  excitedAbout: string[]
+  feelings?: string[]
+  wentWell?: string[]
+  wentPoorly?: string[]
+  lessonsShort?: string[]
+  lessonsMedium?: string[]
+  lessonsLong?: string[]
 }
 
 export type BoojibooJournalBody = {
