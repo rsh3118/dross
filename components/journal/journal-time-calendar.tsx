@@ -10,6 +10,7 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { ListEditor } from '@/components/journal/list-editor'
 import { createJournalTimeEvent, deleteJournalTimeEvent, getJournalTimeEvents, updateJournalTimeEvent } from '@/app/actions/journal-time-events'
 import type { JournalTimeEvent } from '@/lib/db/schema'
 
@@ -42,6 +43,21 @@ function dateTimeInput(date: string, hour: number) {
   const start = atLocalMidnight(date)
   start.setHours(hour, 0, 0, 0)
   return localDateTimeValue(start)
+}
+
+function formatDuration(startValue: string, endValue: string) {
+  const start = new Date(startValue).getTime()
+  const end = new Date(endValue).getTime()
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return ''
+  const totalMinutes = Math.floor((end - start) / 60_000)
+  const days = Math.floor(totalMinutes / 1440)
+  const hours = Math.floor((totalMinutes % 1440) / 60)
+  const minutes = totalMinutes % 60
+  return [
+    days ? `${days} ${days === 1 ? 'day' : 'days'}` : '',
+    hours ? `${hours} hr` : '',
+    minutes ? `${minutes} min` : '',
+  ].filter(Boolean).join(' ')
 }
 
 function localIso(date: Date) {
@@ -87,8 +103,11 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
   const [editingEvent, setEditingEvent] = useState<JournalTimeEvent | null>(null)
   const [kind, setKind] = useState<'activity' | 'interaction'>('activity')
   const [title, setTitle] = useState('')
-  const [person, setPerson] = useState('')
-  const [details, setDetails] = useState('')
+  const [people, setPeople] = useState<string[]>([])
+  const [notes, setNotes] = useState('')
+  const [feeling, setFeeling] = useState('')
+  const [learning, setLearning] = useState('')
+  const [followUpActions, setFollowUpActions] = useState<string[]>([])
   const [startsAt, setStartsAt] = useState(() => dateTimeInput(initialStart, 9))
   const [endsAt, setEndsAt] = useState(() => dateTimeInput(initialStart, 10))
   const [pending, startTransition] = useTransition()
@@ -147,8 +166,11 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
     setEditingEvent(null)
     setKind('activity')
     setTitle('')
-    setPerson('')
-    setDetails('')
+    setPeople([])
+    setNotes('')
+    setFeeling('')
+    setLearning('')
+    setFollowUpActions([])
     setStartsAt(dateTimeInput(selectedStart, 9))
     setEndsAt(dateTimeInput(selectedStart, 10))
     setFormOpen(true)
@@ -158,8 +180,11 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
     setEditingEvent(event)
     setKind(event.kind)
     setTitle(event.title)
-    setPerson(event.person ?? '')
-    setDetails(event.details)
+    setPeople(event.people ?? [])
+    setNotes(event.notes ?? '')
+    setFeeling(event.feeling ?? '')
+    setLearning(event.learning ?? '')
+    setFollowUpActions(event.followUpActions ?? [])
     setStartsAt(localDateTimeValue(new Date(event.startAt)))
     setEndsAt(localDateTimeValue(new Date(event.endAt)))
     setFormOpen(true)
@@ -179,7 +204,7 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
       toast.error('Choose an end time after the start time.')
       return
     }
-    const input = { kind, title, person: person || null, details, startAt: start.toISOString(), endAt: end.toISOString() }
+    const input = { kind, title, people, notes, feeling, learning, followUpActions, startAt: start.toISOString(), endAt: end.toISOString() }
     startTransition(async () => {
       try {
         if (editingEvent) {
@@ -189,8 +214,11 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
         }
         await mutate()
         setTitle('')
-        setPerson('')
-        setDetails('')
+        setPeople([])
+        setNotes('')
+        setFeeling('')
+        setLearning('')
+        setFollowUpActions([])
         setFormOpen(false)
         setEditingEvent(null)
         toast.success(editingEvent ? 'Time slot updated' : 'Time slot added')
@@ -272,8 +300,11 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
     setEditingEvent(null)
     setKind('activity')
     setTitle('')
-    setPerson('')
-    setDetails('')
+    setPeople([])
+    setNotes('')
+    setFeeling('')
+    setLearning('')
+    setFollowUpActions([])
     setStartsAt(localDateTimeValue(finalStart))
     setEndsAt(localDateTimeValue(finalEnd))
     setFormOpen(true)
@@ -313,22 +344,17 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
           <DialogHeader>
             <DialogTitle>{editingEvent ? 'Edit time slot' : 'Add time slot'}</DialogTitle>
             <DialogDescription>
-              Add details and adjust the time. Overlapping time slots are allowed.
+              Add an activity, reflect on it, and capture any next steps. Overlapping time slots are allowed.
             </DialogDescription>
           </DialogHeader>
           <form id="journal-time-event-form" onSubmit={saveEvent} className="flex flex-col gap-5">
             <FieldGroup className="gap-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="journal-event-title">Activity or interaction</FieldLabel>
-                  <Input id="journal-event-title" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Morning walk, focused work, dinner with Maya" />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="journal-event-person">With (optional)</FieldLabel>
-                  <Input id="journal-event-person" maxLength={200} value={person} onChange={(event) => setPerson(event.target.value)} placeholder="Person" />
-                </Field>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="journal-event-title">Activity or interaction</FieldLabel>
+                <Input id="journal-event-title" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Morning walk, focused work, dinner with Maya" />
+              </Field>
+              <ListEditor title="With (optional)" items={people} onChange={setPeople} placeholder="Add a person…" maxItems={50} maxEntryLength={200} />
+              <div className="grid gap-4 sm:grid-cols-3">
                 <Field>
                   <FieldLabel htmlFor="journal-event-start">Starts</FieldLabel>
                   <Input id="journal-event-start" required type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} />
@@ -337,11 +363,24 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
                   <FieldLabel htmlFor="journal-event-end">Ends</FieldLabel>
                   <Input id="journal-event-end" required type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} />
                 </Field>
+                <Field>
+                  <FieldLabel htmlFor="journal-event-duration">Duration</FieldLabel>
+                  <Input id="journal-event-duration" readOnly aria-readonly="true" value={formatDuration(startsAt, endsAt)} placeholder="Set start and end" />
+                </Field>
               </div>
               <Field>
-                <FieldLabel htmlFor="journal-event-details">Details</FieldLabel>
-                <Textarea id="journal-event-details" maxLength={8000} value={details} onChange={(event) => setDetails(event.target.value)} placeholder="What stood out? Add context, feelings, or anything you want to remember." rows={4} />
+                <FieldLabel htmlFor="journal-event-notes">Notes (optional)</FieldLabel>
+                <Textarea id="journal-event-notes" maxLength={8000} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Anything you want to remember." rows={4} />
               </Field>
+              <Field>
+                <FieldLabel htmlFor="journal-event-feeling">How did it feel?</FieldLabel>
+                <Textarea id="journal-event-feeling" maxLength={4000} value={feeling} onChange={(event) => setFeeling(event.target.value)} placeholder="Describe how the experience felt." rows={3} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="journal-event-learning">What did you learn? (optional)</FieldLabel>
+                <Textarea id="journal-event-learning" maxLength={8000} value={learning} onChange={(event) => setLearning(event.target.value)} placeholder="Capture an insight or takeaway." rows={3} />
+              </Field>
+              <ListEditor title="Follow-up action items (optional)" items={followUpActions} onChange={setFollowUpActions} placeholder="Add an action item…" maxItems={100} maxEntryLength={500} />
             </FieldGroup>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={closeEventForm} disabled={pending}>Cancel</Button>
@@ -415,8 +454,8 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
                           <button type="button" onClick={() => openEditForm(event)} aria-label={`Edit ${event.title}, ${startLabel} to ${endLabel}`} className="flex h-full w-full flex-col gap-0.5 overflow-hidden p-1.5 pr-6 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                             <h3 className="w-full truncate font-semibold">{event.title}</h3>
                             <p className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground"><Clock3 className="size-3" />{startLabel}–{endLabel}</p>
-                            {event.person && <p className="w-full truncate text-muted-foreground">With {event.person}</p>}
-                            {event.details && <p className="w-full line-clamp-3 whitespace-pre-wrap text-muted-foreground">{event.details}</p>}
+                            {event.people.length > 0 && <p className="w-full truncate text-muted-foreground">With {event.people.join(', ')}</p>}
+                            {event.notes && <p className="w-full line-clamp-3 whitespace-pre-wrap text-muted-foreground">{event.notes}</p>}
                           </button>
                           <button type="button" onClick={() => removeEvent(event.id)} aria-label={`Remove ${event.title}`} disabled={pending} className="absolute right-1 top-1 rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                             <Trash2 className="size-3" />

@@ -32,6 +32,7 @@ export function ListEditor({
   placeholder,
   tone = 'neutral',
   maxItems,
+  maxEntryLength,
 }: {
   surface?: Surface
   title: string
@@ -40,6 +41,7 @@ export function ListEditor({
   placeholder?: string
   tone?: Tone
   maxItems?: number
+  maxEntryLength?: number
 }) {
   const [value, setValue] = useState('')
 
@@ -84,6 +86,7 @@ export function ListEditor({
         <div className="flex items-center gap-2">
           <Input
             value={value}
+            maxLength={maxEntryLength}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
