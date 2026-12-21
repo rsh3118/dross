@@ -49,6 +49,28 @@ export async function createJournalTimeEvent(raw: unknown) {
   return event
 }
 
+export async function updateJournalTimeEvent(rawId: number, raw: unknown) {
+  const userId = await getUserId()
+  const id = z.number().int().positive().parse(rawId)
+  const input = eventInput.parse(raw)
+  await ensureJournalTimeEventsTable()
+  const [event] = await db.update(journalTimeEvents).set({
+    kind: input.kind,
+    title: input.title,
+    person: input.person || null,
+    details: input.details,
+    startAt: new Date(input.startAt),
+    endAt: new Date(input.endAt),
+    updatedAt: new Date(),
+  }).where(and(
+    eq(journalTimeEvents.id, id),
+    eq(journalTimeEvents.userId, userId),
+  )).returning()
+  if (!event) throw new Error('Time slot not found.')
+  revalidatePath('/journal-v2')
+  return event
+}
+
 export async function deleteJournalTimeEvent(rawId: number) {
   const userId = await getUserId()
   const id = z.number().int().positive().parse(rawId)

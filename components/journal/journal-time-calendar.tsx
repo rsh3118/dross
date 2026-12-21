@@ -2,13 +2,15 @@
 
 import { useMemo, useRef, useState, useTransition } from 'react'
 import useSWR from 'swr'
-import { ArrowLeft, ArrowRight, CalendarClock, Clock3, Plus, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarClock, Clock3, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import { createJournalTimeEvent, deleteJournalTimeEvent, getJournalTimeEvents } from '@/app/actions/journal-time-events'
+import { createJournalTimeEvent, deleteJournalTimeEvent, getJournalTimeEvents, updateJournalTimeEvent } from '@/app/actions/journal-time-events'
 import type { JournalTimeEvent } from '@/lib/db/schema'
 
 const HOUR_HEIGHT = 60
@@ -81,7 +83,8 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
   const initialEnd = initialEndDate ?? initialStart
   const [selectedStart, setSelectedStart] = useState(initialStart)
   const [selectedEnd, setSelectedEnd] = useState(initialEnd)
-  const [showForm, setShowForm] = useState(false)
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingEvent, setEditingEvent] = useState<JournalTimeEvent | null>(null)
   const [kind, setKind] = useState<'activity' | 'interaction'>('activity')
   const [title, setTitle] = useState('')
   const [person, setPerson] = useState('')
@@ -139,6 +142,34 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
     setEndsAt(dateTimeInput(today, 10))
   }
 
+  function openCreateForm() {
+    setEditingEvent(null)
+    setKind('activity')
+    setTitle('')
+    setPerson('')
+    setDetails('')
+    setStartsAt(dateTimeInput(selectedStart, 9))
+    setEndsAt(dateTimeInput(selectedStart, 10))
+    setFormOpen(true)
+  }
+
+  function openEditForm(event: JournalTimeEvent) {
+    setEditingEvent(event)
+    setKind(event.kind)
+    setTitle(event.title)
+    setPerson(event.person ?? '')
+    setDetails(event.details)
+    setStartsAt(localDateTimeValue(new Date(event.startAt)))
+    setEndsAt(localDateTimeValue(new Date(event.endAt)))
+    setFormOpen(true)
+  }
+
+  function closeEventForm() {
+    if (pending) return
+    setFormOpen(false)
+    setEditingEvent(null)
+  }
+
   function saveEvent(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const start = new Date(startsAt)
@@ -147,17 +178,23 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
       toast.error('Choose an end time after the start time.')
       return
     }
+    const input = { kind, title, person: person || null, details, startAt: start.toISOString(), endAt: end.toISOString() }
     startTransition(async () => {
       try {
-        await createJournalTimeEvent({ kind, title, person: person || null, details, startAt: start.toISOString(), endAt: end.toISOString() })
+        if (editingEvent) {
+          await updateJournalTimeEvent(editingEvent.id, input)
+        } else {
+          await createJournalTimeEvent(input)
+        }
         await mutate()
         setTitle('')
         setPerson('')
         setDetails('')
-        setShowForm(false)
-        toast.success('Time slot added')
+        setFormOpen(false)
+        setEditingEvent(null)
+        toast.success(editingEvent ? 'Time slot updated' : 'Time slot added')
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Could not add this time slot')
+        toast.error(error instanceof Error ? error.message : 'Could not save this time slot')
       }
     })
   }
@@ -212,13 +249,14 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
     const end = atLocalMidnight(active.day)
     start.setMinutes(startMinute)
     end.setMinutes(endMinute)
+    setEditingEvent(null)
     setKind('activity')
     setTitle('')
     setPerson('')
     setDetails('')
     setStartsAt(localDateTimeValue(start))
     setEndsAt(localDateTimeValue(end))
-    setShowForm(true)
+    setFormOpen(true)
     dragRef.current = null
     setDrag(null)
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
@@ -240,47 +278,69 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
           <Button variant="outline" size="icon" aria-label="Next selected range" onClick={() => shiftRange(1)}><ArrowRight /></Button>
           <Button variant="ghost" size="sm" onClick={changeToToday}>Today</Button>
         </div>
-        <Button onClick={() => setShowForm((open) => !open)} aria-expanded={showForm}>
-          {showForm ? <X data-icon="inline-start" /> : <Plus data-icon="inline-start" />}
-          {showForm ? 'Close form' : 'Add time slot'}
+        <Button onClick={openCreateForm} aria-expanded={formOpen}>
+          <Plus data-icon="inline-start" />
+          Add time slot
         </Button>
       </div>
 
-      {showForm && (
-        <form onSubmit={saveEvent} className="flex flex-col gap-4 rounded-lg border border-primary/30 bg-card p-4 md:p-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <label className="flex flex-1 flex-col gap-1.5 text-sm font-medium">
-              Type
-              <select value={kind} onChange={(event) => setKind(event.target.value as typeof kind)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
-                <option value="activity">Activity</option>
-                <option value="interaction">Interaction</option>
-              </select>
-            </label>
-            <label className="flex-[2] flex flex-col gap-1.5 text-sm font-medium">
-              {kind === 'activity' ? 'What happened?' : 'Interaction'}
-              <Input required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} placeholder={kind === 'activity' ? 'e.g. Morning walk, focused work' : 'e.g. Dinner with Maya'} />
-            </label>
-            {kind === 'interaction' && (
-              <label className="flex-1 flex flex-col gap-1.5 text-sm font-medium">
-                With
-                <Input maxLength={200} value={person} onChange={(event) => setPerson(event.target.value)} placeholder="Person" />
-              </label>
-            )}
-          </div>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <label className="flex flex-1 flex-col gap-1.5 text-sm font-medium">Starts<Input required type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></label>
-            <label className="flex flex-1 flex-col gap-1.5 text-sm font-medium">Ends<Input required type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} /></label>
-          </div>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            Details
-            <Textarea maxLength={8000} value={details} onChange={(event) => setDetails(event.target.value)} placeholder="What stood out? Add context, feelings, or anything you want to remember." rows={3} />
-          </label>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={pending || !title.trim() || new Date(endsAt) <= new Date(startsAt)}>{pending ? 'Saving…' : 'Save time slot'}</Button>
-            <p className="text-sm text-muted-foreground">Overlapping time slots are allowed. Drag across a day to set the start and end times.</p>
-          </div>
-        </form>
-      )}
+      <Dialog open={formOpen} onOpenChange={(open) => {
+        if (pending) return
+        setFormOpen(open)
+        if (!open) setEditingEvent(null)
+      }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{editingEvent ? 'Edit time slot' : 'Add time slot'}</DialogTitle>
+            <DialogDescription>
+              Add details and adjust the time. Overlapping time slots are allowed.
+            </DialogDescription>
+          </DialogHeader>
+          <form id="journal-time-event-form" onSubmit={saveEvent} className="flex flex-col gap-5">
+            <FieldGroup className="gap-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="journal-event-kind">Type</FieldLabel>
+                  <select id="journal-event-kind" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
+                    <option value="activity">Activity</option>
+                    <option value="interaction">Interaction</option>
+                  </select>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="journal-event-title">{kind === 'activity' ? 'What happened?' : 'Interaction'}</FieldLabel>
+                  <Input id="journal-event-title" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} placeholder={kind === 'activity' ? 'e.g. Morning walk, focused work' : 'e.g. Dinner with Maya'} />
+                </Field>
+                {kind === 'interaction' && (
+                  <Field>
+                    <FieldLabel htmlFor="journal-event-person">With</FieldLabel>
+                    <Input id="journal-event-person" maxLength={200} value={person} onChange={(event) => setPerson(event.target.value)} placeholder="Person" />
+                  </Field>
+                )}
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="journal-event-start">Starts</FieldLabel>
+                  <Input id="journal-event-start" required type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="journal-event-end">Ends</FieldLabel>
+                  <Input id="journal-event-end" required type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} />
+                </Field>
+              </div>
+              <Field>
+                <FieldLabel htmlFor="journal-event-details">Details</FieldLabel>
+                <Textarea id="journal-event-details" maxLength={8000} value={details} onChange={(event) => setDetails(event.target.value)} placeholder="What stood out? Add context, feelings, or anything you want to remember." rows={4} />
+              </Field>
+            </FieldGroup>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={closeEventForm} disabled={pending}>Cancel</Button>
+              <Button type="submit" disabled={pending || !title.trim() || new Date(endsAt) <= new Date(startsAt)}>
+                {pending ? 'Saving…' : editingEvent ? 'Save changes' : 'Save time slot'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <CalendarClock className="size-4 text-primary" aria-hidden="true" />
@@ -329,16 +389,16 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
                       const startLabel = startsBefore ? 'Continued' : timeFormatter.format(new Date(event.startAt))
                       const endLabel = endsAfter ? 'Continues' : timeFormatter.format(new Date(event.endAt))
                       return (
-                        <article key={event.id} onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()} className={cn('absolute overflow-hidden rounded-md border p-1.5 text-xs shadow-sm', event.kind === 'interaction' ? 'border-accent/50 bg-accent/10' : 'border-primary/40 bg-primary/10')} style={{ top, height, left: `calc(${lane * (100 / laneCount)}% + 4px)`, width: `calc(${100 / laneCount}% - 8px)` }}>
-                          <div className="flex items-start justify-between gap-1">
-                            <h3 className="min-w-0 truncate font-semibold">{event.title}</h3>
-                            <button type="button" onClick={() => removeEvent(event.id)} aria-label={`Remove ${event.title}`} disabled={pending} className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                              <Trash2 className="size-3" />
-                            </button>
-                          </div>
-                          <p className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground"><Clock3 className="size-3" />{startLabel}–{endLabel}</p>
-                          {event.person && <p className="truncate text-muted-foreground">With {event.person}</p>}
-                          {event.details && <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-muted-foreground">{event.details}</p>}
+                        <article key={event.id} onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()} className={cn('absolute overflow-hidden rounded-md border text-xs shadow-sm', event.kind === 'interaction' ? 'border-accent/50 bg-accent/10' : 'border-primary/40 bg-primary/10')} style={{ top, height, left: `calc(${lane * (100 / laneCount)}% + 4px)`, width: `calc(${100 / laneCount}% - 8px)` }}>
+                          <button type="button" onClick={() => openEditForm(event)} aria-label={`Edit ${event.title}, ${startLabel} to ${endLabel}`} className="flex h-full w-full flex-col gap-0.5 overflow-hidden p-1.5 pr-6 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                            <h3 className="w-full truncate font-semibold">{event.title}</h3>
+                            <p className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground"><Clock3 className="size-3" />{startLabel}–{endLabel}</p>
+                            {event.person && <p className="w-full truncate text-muted-foreground">With {event.person}</p>}
+                            {event.details && <p className="w-full line-clamp-3 whitespace-pre-wrap text-muted-foreground">{event.details}</p>}
+                          </button>
+                          <button type="button" onClick={() => removeEvent(event.id)} aria-label={`Remove ${event.title}`} disabled={pending} className="absolute right-1 top-1 rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                            <Trash2 className="size-3" />
+                          </button>
                         </article>
                       )
                     })}
