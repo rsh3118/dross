@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
-import { Archive, ChevronDown, Download, Heart, NotebookPen, Plus, Search, Sparkles } from 'lucide-react'
+import { Archive, ChevronDown, Download, Heart, NotebookPen, Plus, Search, Sparkles, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
   DailyJournalBody,
@@ -12,6 +12,7 @@ import type {
 import {
   archiveJournalEntry,
   createJournalEntry,
+  generateChallengeOpportunity,
   saveJournalEntry,
   updateJournalEntryDates,
 } from '@/app/actions/journal'
@@ -42,7 +43,7 @@ function localToday() {
 }
 
 export function JournalView({ entries, initialEntryId, initialTab, activityCalendarMode = false }: { entries: JournalEntry[]; initialEntryId: number | null; initialTab: Tab; activityCalendarMode?: boolean }) {
-  const [tab, setTab] = useState<Tab>(initialTab)
+  const [tab, setTab] = useState<Tab>(activityCalendarMode ? 'daily' : initialTab)
   const [selectedId, setSelectedId] = useState<number | null>(initialEntryId)
   const [localEntry, setLocalEntry] = useState<JournalEntry | null>(null)
   const [creating, setCreating] = useState(false)
@@ -110,13 +111,17 @@ export function JournalView({ entries, initialEntryId, initialTab, activityCalen
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="flex w-fit items-center gap-1 rounded-md border bg-card p-0.5">
-          {JOURNAL_TABS.map((t) => (
-            <Button key={t.value} variant={tab === t.value ? 'secondary' : 'ghost'} size="sm" disabled={createPending} onClick={() => selectEntry(t.value, entries.find((entry) => entry.type === t.value)?.id ?? null)} aria-pressed={tab === t.value}>
-              {t.label}
-            </Button>
-          ))}
-        </div>
+        {activityCalendarMode ? (
+          <h2 className="text-lg font-semibold tracking-tight">Journal</h2>
+        ) : (
+          <div className="flex w-fit items-center gap-1 rounded-md border bg-card p-0.5">
+            {JOURNAL_TABS.map((t) => (
+              <Button key={t.value} variant={tab === t.value ? 'secondary' : 'ghost'} size="sm" disabled={createPending} onClick={() => selectEntry(t.value, entries.find((entry) => entry.type === t.value)?.id ?? null)} aria-pressed={tab === t.value}>
+                {t.label}
+              </Button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           {byType.length > 0 && !createPending && <EntryPicker entries={byType} selectedId={selected?.id ?? null} onSelect={(id) => selectEntry(tab, id)} />}
           {tab === 'relationship' && (
@@ -125,7 +130,7 @@ export function JournalView({ entries, initialEntryId, initialTab, activityCalen
             </a>
           )}
           <Button onClick={() => { const today = localToday(); setTaskDate({ start: today, end: today }); setCreating(true) }} disabled={creating} className="shrink-0 whitespace-nowrap">
-            <Plus className="size-4" /> New {tab === 'daily' ? 'daily' : 'Boojiboo'} entry
+            <Plus className="size-4" /> New {activityCalendarMode ? 'journal' : tab === 'daily' ? 'daily' : 'Boojiboo'} entry
           </Button>
         </div>
       </div>
@@ -466,18 +471,22 @@ function DailyEditor({ entry, entryControls, taskDate, creation, activityCalenda
         <TrackingEditors experiences={journalExperiencesFromBody(body)} onExperiencesChange={updateExperiences} />
       )}
 
-      <section aria-labelledby={`feelings-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
-        <h3 id={`feelings-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">Feelings &amp; the day</h3>
-        <FeelingsEditor title="Positive feelings" tone="positive" entries={body.positiveFeelings ?? []} onChange={(next) => { const nextBody = { ...body, positiveFeelings: next }; setBody(nextBody); persist({ body: nextBody }) }} />
-        <FeelingsEditor title="Negative feelings" tone="negative" entries={body.negativeFeelings ?? []} onChange={(next) => { const nextBody = { ...body, negativeFeelings: next }; setBody(nextBody); persist({ body: nextBody }) }} />
+      <section aria-labelledby={`day-${entry?.id ?? 'new'}-heading`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
         <div className="flex flex-col gap-2">
+          <h3 id={`day-${entry?.id ?? 'new'}-heading`} className="font-mono text-xs uppercase tracking-widest text-primary">{activityCalendarMode ? 'The day' : 'Feelings & the day'}</h3>
+          {!activityCalendarMode && (
+            <>
+              <FeelingsEditor title="Positive feelings" tone="positive" entries={body.positiveFeelings ?? []} onChange={(next) => { const nextBody = { ...body, positiveFeelings: next }; setBody(nextBody); persist({ body: nextBody }) }} />
+              <FeelingsEditor title="Negative feelings" tone="negative" entries={body.negativeFeelings ?? []} onChange={(next) => { const nextBody = { ...body, negativeFeelings: next }; setBody(nextBody); persist({ body: nextBody }) }} />
+            </>
+          )}
           <label htmlFor={`day-${entry?.id ?? 'new'}`} className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">How did the day go?</label>
           <Input id={`day-${entry?.id ?? 'new'}`} value={summary} maxLength={4000} onChange={(e) => setSummary(e.target.value)} onBlur={() => { if (entry && summary !== (entry.summary ?? '')) persist({ summary }) }} placeholder="One line on the day overall…" />
         </div>
       </section>
 
       <section aria-labelledby={`lessons-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/20 bg-journal-3 p-4 md:p-5">
-        <h3 id={`lessons-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">Lessons and Reflections</h3>
+        <h3 id={`lessons-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">{activityCalendarMode ? 'Additional reflections and lessons' : 'Lessons and Reflections'}</h3>
         <div className="flex flex-col gap-6">
           <ListEditor surface={4} title="Reflections about myself" items={body.reflectionsAboutMyself} onChange={(next) => updateList('reflectionsAboutMyself', next)} placeholder="What am I noticing about myself?" />
           <ListEditor surface={5} title="Reflections about my world" items={body.reflectionsAboutMyWorld} onChange={(next) => updateList('reflectionsAboutMyWorld', next)} placeholder="What am I noticing about the world around me?" />
@@ -487,8 +496,99 @@ function DailyEditor({ entry, entryControls, taskDate, creation, activityCalenda
           <ListEditor surface={6} title="What am I excited about?" items={body.excitedAbout} onChange={(next) => updateList('excitedAbout', next)} placeholder="What am I looking forward to?" tone="positive" />
         </div>
       </section>
+      {activityCalendarMode && (
+        <>
+          <ChallengeOpportunities
+            pairs={body.challengeOpportunities ?? []}
+            onChange={(challengeOpportunities) => {
+              const nextBody = { ...body, challengeOpportunities }
+              setBody(nextBody)
+              persist({ body: nextBody })
+            }}
+          />
+          <section aria-labelledby={`boojiboo-daily-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/20 bg-journal-3 p-4 md:p-5">
+        <h3 id={`boojiboo-daily-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">Boojiboo reflection</h3>
+        <div className="flex flex-col gap-4">
+          <ListEditor surface={3} title="What went well" items={body.wentWell ?? []} onChange={(next) => updateList('wentWell', next)} placeholder="A good moment…" />
+          <ListEditor surface={4} title="What went bad" items={body.wentBad ?? []} onChange={(next) => updateList('wentBad', next)} placeholder="A difficult moment…" />
+          <ListEditor surface={5} title="What I did well" items={body.didWell ?? []} onChange={(next) => updateList('didWell', next)} placeholder="Something I handled well…" />
+          <ListEditor surface={6} title="What I can accept about her" items={body.canAccept ?? []} onChange={(next) => updateList('canAccept', next)} placeholder="Something I can make peace with…" />
+          <ListEditor surface={7} title="What I can&apos;t accept about her" items={body.cannotAccept ?? []} onChange={(next) => updateList('cannotAccept', next)} placeholder="A real boundary or dealbreaker…" />
+          <ListEditor surface={4} title="What I can improve" items={body.canImprove ?? []} onChange={(next) => updateList('canImprove', next)} placeholder="Something I want to work on…" />
+          <ListEditor surface={5} title="Things I appreciate about Boojiboo" items={body.appreciations ?? []} onChange={(next) => updateList('appreciations', next)} placeholder="Something I appreciate…" tone="positive" />
+        </div>
+          </section>
+        </>
+      )}
       <CreateActions creation={creation} />
     </EditorShell>
+  )
+}
+
+function ChallengeOpportunities({ pairs, onChange }: {
+  pairs: { challenge: string; opportunity: string }[]
+  onChange: (pairs: { challenge: string; opportunity: string }[]) => void
+}) {
+  const [challenge, setChallenge] = useState('')
+  const [pending, startTransition] = useTransition()
+
+  function addChallenge() {
+    const value = challenge.trim()
+    if (!value || pending || pairs.length >= 200) return
+    startTransition(async () => {
+      try {
+        const pair = await generateChallengeOpportunity(value)
+        onChange([...pairs, pair])
+        setChallenge('')
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Could not generate an opportunity')
+      }
+    })
+  }
+
+  return (
+    <section aria-labelledby="challenge-opportunities-heading" className="flex flex-col gap-4 rounded-md border border-primary/20 bg-journal-2 p-4 md:p-5">
+      <div className="flex flex-col gap-1">
+        <h3 id="challenge-opportunities-heading" className="font-mono text-xs uppercase tracking-widest text-primary">Challenges and opportunities</h3>
+        <p className="text-sm text-muted-foreground">Add a challenge and AI will suggest a realistic, constructive contrast.</p>
+      </div>
+      {pairs.length > 0 && (
+        <ul className="flex flex-col gap-3">
+          {pairs.map((pair, index) => (
+            <li key={`${pair.challenge}-${index}`} className="flex items-start gap-3 rounded-md border border-primary/15 bg-journal-7 p-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-2 text-sm leading-relaxed">
+                <p><span className="font-medium">Challenge:</span> {pair.challenge}</p>
+                <p><span className="font-medium">Opportunity:</span> {pair.opportunity}</p>
+              </div>
+              <button type="button" onClick={() => onChange(pairs.filter((_, i) => i !== index))} aria-label="Remove challenge and opportunity" className="shrink-0 rounded p-1 text-muted-foreground hover:text-destructive">
+                <X className="size-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {pairs.length < 200 && (
+        <div className="flex items-center gap-2">
+          <Input
+            value={challenge}
+            maxLength={500}
+            disabled={pending}
+            onChange={(event) => setChallenge(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                event.preventDefault()
+                addChallenge()
+              }
+            }}
+            placeholder="What challenge are you facing?"
+            aria-label="Challenge"
+          />
+          <Button type="button" variant="outline" onClick={addChallenge} disabled={pending || !challenge.trim()}>
+            {pending ? 'Finding contrast…' : 'Add challenge'}
+          </Button>
+        </div>
+      )}
+    </section>
   )
 }
 

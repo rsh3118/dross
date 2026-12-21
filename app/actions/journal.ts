@@ -3,6 +3,7 @@
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { generateText, Output } from 'ai'
 import { db } from '@/lib/db'
 import { journalEntries, type JournalBody, type JournalType } from '@/lib/db/schema'
 import { emptyBodyFor } from '@/lib/journal'
@@ -23,6 +24,7 @@ const interactions = z.array(z.object({
   followUp: z.string().trim().max(2000).optional(),
 })).max(200)
 const experiences = z.array(z.object({
+  temperature: z.enum(['cool', 'warm', 'hot']).optional(),
   person: z.string().trim().max(500).optional(),
   personId: z.number().int().positive().optional(),
   whatHappened: z.string().trim().max(8000).optional(),
@@ -48,6 +50,7 @@ const bodySchema = z
   .object({
     positiveFeelings: z.array(z.object({ feeling: item, when: item, why: item })).max(200).optional(),
     negativeFeelings: z.array(z.object({ feeling: item, when: item, why: item })).max(200).optional(),
+    challengeOpportunities: z.array(z.object({ challenge: item, opportunity: item })).max(200).optional(),
     reflectionsAboutMyself: list.optional(),
     reflectionsAboutMyWorld: list.optional(),
     learnedAboutMyself: list.optional(),
@@ -82,6 +85,33 @@ const savePatch = z.object({
 
 function revalidate() {
   revalidatePath('/journal')
+}
+
+export async function generateChallengeOpportunity(rawChallenge: string) {
+  await getUserId()
+  const challenge = z.string().trim().min(1).max(500).parse(rawChallenge)
+  const schema = z.object({ opportunity: z.string().trim().min(1).max(500) })
+  const { experimental_output: result } = await generateText({
+    model: 'openai/gpt-4.1-nano',
+    experimental_output: Output.object({ schema }),
+    system: 'Create one constructive opportunity that contrasts with the challenge while remaining realistic and compassionate. Do not deny or minimize the challenge. Return only the opportunity as structured output.',
+    prompt: `Challenge: ${challenge}`,
+  })
+  return { challenge, opportunity: result.opportunity }
+}
+
+export async function classifyJournalEventTemperature(rawFeeling: string) {
+  await getUserId()
+  const feeling = z.string().trim().max(8000).parse(rawFeeling)
+  if (!feeling) return 'warm' as const
+  const schema = z.object({ temperature: z.enum(['cool', 'warm', 'hot']) })
+  const { experimental_output: result } = await generateText({
+    model: 'openai/gpt-4.1-nano',
+    experimental_output: Output.object({ schema }),
+    system: 'Classify the emotional intensity described in a personal journal, not whether it is good or bad. cool means calm, settled, or low intensity; warm means noticeable but manageable feeling; hot means intense, overwhelming, or highly activated. Be compassionate and avoid diagnosis.',
+    prompt: `How it felt: ${feeling}`,
+  })
+  return result.temperature
 }
 
 export async function listJournal() {
