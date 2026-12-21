@@ -17,6 +17,7 @@ import {
   ShoppingBag,
   Mountain,
   NotebookPen,
+  CalendarClock,
   Settings,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -33,6 +34,7 @@ const PRIMARY = [
 const SECONDARY = [
   { href: '/capture', label: 'Capture', icon: Ear, badgeKey: 'captured' as const },
   { href: '/journal', label: 'Journal', icon: NotebookPen, badgeKey: null },
+  { href: '/journal-v2', label: 'Journal v2', icon: CalendarClock, badgeKey: null },
   { href: '/dosier', label: 'Dosier', icon: ContactRound, badgeKey: null },
   { href: '/wiki', label: 'Wiki', icon: BookOpen, badgeKey: null },
   { href: '/proposals', label: 'Proposals', icon: GitPullRequest, badgeKey: 'proposals' as const },

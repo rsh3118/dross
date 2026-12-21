@@ -1,0 +1,61 @@
+'use server'
+
+import { and, asc, eq, gt, lt } from 'drizzle-orm'
+import { revalidatePath } from 'next/cache'
+import { z } from 'zod'
+import { db, ensureJournalTimeEventsTable } from '@/lib/db'
+import { journalTimeEvents } from '@/lib/db/schema'
+import { getUserId } from '@/lib/session'
+
+const isoDateTime = z.iso.datetime({ offset: true })
+const eventInput = z.object({
+  kind: z.enum(['activity', 'interaction']),
+  title: z.string().trim().min(1).max(200),
+  person: z.string().trim().max(200).nullable(),
+  details: z.string().trim().max(8000),
+  startAt: isoDateTime,
+  endAt: isoDateTime,
+}).refine((event) => new Date(event.endAt) > new Date(event.startAt), {
+  message: 'End time must be after start time.',
+})
+
+export async function getJournalTimeEvents(rawStart: string, rawEnd: string) {
+  const userId = await getUserId()
+  const start = isoDateTime.parse(rawStart)
+  const end = isoDateTime.parse(rawEnd)
+  if (new Date(end) <= new Date(start)) throw new Error('Invalid calendar range.')
+  await ensureJournalTimeEventsTable()
+  return db.select().from(journalTimeEvents).where(and(
+    eq(journalTimeEvents.userId, userId),
+    lt(journalTimeEvents.startAt, new Date(end)),
+    gt(journalTimeEvents.endAt, new Date(start)),
+  )).orderBy(asc(journalTimeEvents.startAt))
+}
+
+export async function createJournalTimeEvent(raw: unknown) {
+  const userId = await getUserId()
+  const input = eventInput.parse(raw)
+  await ensureJournalTimeEventsTable()
+  const [event] = await db.insert(journalTimeEvents).values({
+    userId,
+    kind: input.kind,
+    title: input.title,
+    person: input.person || null,
+    details: input.details,
+    startAt: new Date(input.startAt),
+    endAt: new Date(input.endAt),
+  }).returning()
+  revalidatePath('/journal-v2')
+  return event
+}
+
+export async function deleteJournalTimeEvent(rawId: number) {
+  const userId = await getUserId()
+  const id = z.number().int().positive().parse(rawId)
+  await ensureJournalTimeEventsTable()
+  await db.delete(journalTimeEvents).where(and(
+    eq(journalTimeEvents.id, id),
+    eq(journalTimeEvents.userId, userId),
+  ))
+  revalidatePath('/journal-v2')
+}

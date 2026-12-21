@@ -597,6 +597,27 @@ export const journalEntries = pgTable('journal_entries', {
 
 export type JournalEntry = typeof journalEntries.$inferSelect
 
+export type JournalTimeEventKind = 'activity' | 'interaction'
+
+export const journalTimeEvents = pgTable(
+  'journal_time_events',
+  {
+    id: serial('id').primaryKey(),
+    userId: text('userId').notNull(),
+    kind: text('kind').$type<JournalTimeEventKind>().notNull().default('activity'),
+    title: text('title').notNull(),
+    person: text('person'),
+    details: text('details').notNull().default(''),
+    startAt: timestamp('start_at', { withTimezone: true }).notNull(),
+    endAt: timestamp('end_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('journal_time_events_user_start_idx').on(t.userId, t.startAt)],
+)
+
+export type JournalTimeEvent = typeof journalTimeEvents.$inferSelect
+
 export type DossierHistorySource = 'manual' | 'journal' | 'ai'
 export type DossierReflectionActor = 'me' | 'ai'
 
