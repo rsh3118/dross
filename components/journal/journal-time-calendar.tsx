@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, useTransition } from 'react'
 import useSWR from 'swr'
-import { ArrowLeft, ArrowRight, CalendarClock, Clock3, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarClock, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -444,18 +444,13 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
                       const lower = Math.max(top, bottom)
                       return <div className="pointer-events-none absolute left-1 right-1 z-20 rounded border-2 border-primary bg-primary/15" style={{ top: upper / 60 * HOUR_HEIGHT, height: Math.max(15, (lower - upper) / 60 * HOUR_HEIGHT) }} aria-hidden="true" />
                     })()}
-                    {positioned.map(({ event, start, end, startsBefore, endsAfter, lane, laneCount }) => {
+                    {positioned.map(({ event, start, end, lane, laneCount }) => {
                       const top = start * HOUR_HEIGHT / 60
                       const height = Math.max(34, (end - start) * HOUR_HEIGHT / 60)
-                      const startLabel = startsBefore ? 'Continued' : timeFormatter.format(new Date(event.startAt))
-                      const endLabel = endsAfter ? 'Continues' : timeFormatter.format(new Date(event.endAt))
                       return (
                         <article key={event.id} onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()} className="absolute overflow-hidden rounded-md border border-primary/40 bg-primary/10 text-xs shadow-sm" style={{ top, height, left: `calc(${lane * (100 / laneCount)}% + 4px)`, width: `calc(${100 / laneCount}% - 8px)` }}>
-                          <button type="button" onClick={() => openEditForm(event)} aria-label={`Edit ${event.title}, ${startLabel} to ${endLabel}`} className="flex h-full w-full flex-col gap-0.5 overflow-hidden p-1.5 pr-6 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                          <button type="button" onClick={() => openEditForm(event)} aria-label={`Edit ${event.title}`} className="flex h-full w-full flex-col gap-0.5 overflow-hidden p-1.5 pr-6 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                             <h3 className="w-full truncate font-semibold">{event.title}</h3>
-                            <p className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground"><Clock3 className="size-3" />{startLabel}–{endLabel}</p>
-                            {event.people.length > 0 && <p className="w-full truncate text-muted-foreground">With {event.people.join(', ')}</p>}
-                            {event.notes && <p className="w-full line-clamp-3 whitespace-pre-wrap text-muted-foreground">{event.notes}</p>}
                           </button>
                           <button type="button" onClick={() => removeEvent(event.id)} aria-label={`Remove ${event.title}`} disabled={pending} className="absolute right-1 top-1 rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                             <Trash2 className="size-3" />
