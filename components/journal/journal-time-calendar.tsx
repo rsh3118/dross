@@ -76,19 +76,29 @@ function layoutEvents(events: JournalTimeEvent[], dayStart: Date) {
 }
 
 export function JournalTimeCalendar() {
-  const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()))
+  const today = dateKey(new Date())
+  const [selectedStart, setSelectedStart] = useState(today)
+  const [selectedEnd, setSelectedEnd] = useState(today)
   const [showForm, setShowForm] = useState(false)
   const [kind, setKind] = useState<'activity' | 'interaction'>('activity')
   const [title, setTitle] = useState('')
   const [person, setPerson] = useState('')
   const [details, setDetails] = useState('')
-  const [startsAt, setStartsAt] = useState(() => dateTimeInput(dateKey(new Date()), 9))
-  const [endsAt, setEndsAt] = useState(() => dateTimeInput(dateKey(new Date()), 10))
+  const [startsAt, setStartsAt] = useState(() => dateTimeInput(today, 9))
+  const [endsAt, setEndsAt] = useState(() => dateTimeInput(today, 10))
   const [pending, startTransition] = useTransition()
 
-  const days = useMemo(() => [-1, 0, 1].map((offset) => addDays(atLocalMidnight(selectedDate), offset)), [selectedDate])
+  const days = useMemo(() => {
+    const selectedDays: Date[] = []
+    const lastSelected = atLocalMidnight(selectedEnd)
+    for (let day = atLocalMidnight(selectedStart); dateKey(day) <= selectedEnd; day = addDays(day, 1)) {
+      selectedDays.push(day)
+    }
+    return [addDays(selectedDays[0], -1), ...selectedDays, addDays(lastSelected, 1)]
+  }, [selectedStart, selectedEnd])
   const rangeStart = days[0]
-  const rangeEnd = addDays(days[2], 1)
+  const rangeEnd = addDays(days[days.length - 1], 1)
+  const selectedDayCount = days.length - 2
   const { data: events = [], mutate, isLoading } = useSWR(
     ['journal-time-events', localIso(rangeStart), localIso(rangeEnd)],
     () => getJournalTimeEvents(localIso(rangeStart), localIso(rangeEnd)),
@@ -100,11 +110,29 @@ export function JournalTimeCalendar() {
     return [dateKey(day), events.filter((event) => new Date(event.startAt) < dayEnd && new Date(event.endAt) > dayStart)] as const
   })), [days, events])
 
-  function changeDay(next: string) {
+  function changeStart(next: string) {
     if (!next) return
-    setSelectedDate(next)
-    setStartsAt(dateTimeInput(next, 9))
-    setEndsAt(dateTimeInput(next, 10))
+    setSelectedStart(next)
+    if (next > selectedEnd) setSelectedEnd(next)
+  }
+
+  function changeEnd(next: string) {
+    if (!next) return
+    setSelectedEnd(next)
+    if (next < selectedStart) setSelectedStart(next)
+  }
+
+  function shiftRange(direction: -1 | 1) {
+    const daysToMove = selectedDayCount * direction
+    setSelectedStart(dateKey(addDays(atLocalMidnight(selectedStart), daysToMove)))
+    setSelectedEnd(dateKey(addDays(atLocalMidnight(selectedEnd), daysToMove)))
+  }
+
+  function changeToToday() {
+    setSelectedStart(today)
+    setSelectedEnd(today)
+    setStartsAt(dateTimeInput(today, 9))
+    setEndsAt(dateTimeInput(today, 10))
   }
 
   function saveEvent(event: React.FormEvent<HTMLFormElement>) {
@@ -145,14 +173,18 @@ export function JournalTimeCalendar() {
   return (
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="icon" aria-label="Previous day" onClick={() => changeDay(dateKey(addDays(atLocalMidnight(selectedDate), -1)))}><ArrowLeft /></Button>
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <span className="sr-only">Choose focus day</span>
-            <Input type="date" value={selectedDate} onChange={(event) => changeDay(event.target.value)} className="w-auto" />
+        <div className="flex flex-wrap items-end gap-2">
+          <Button variant="outline" size="icon" aria-label="Previous selected range" onClick={() => shiftRange(-1)}><ArrowLeft /></Button>
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            From
+            <Input aria-label="Range start" type="date" value={selectedStart} onChange={(event) => changeStart(event.target.value)} className="w-auto" />
           </label>
-          <Button variant="outline" size="icon" aria-label="Next day" onClick={() => changeDay(dateKey(addDays(atLocalMidnight(selectedDate), 1)))}><ArrowRight /></Button>
-          <Button variant="ghost" size="sm" onClick={() => changeDay(dateKey(new Date()))}>Today</Button>
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Through
+            <Input aria-label="Range end" type="date" value={selectedEnd} onChange={(event) => changeEnd(event.target.value)} className="w-auto" />
+          </label>
+          <Button variant="outline" size="icon" aria-label="Next selected range" onClick={() => shiftRange(1)}><ArrowRight /></Button>
+          <Button variant="ghost" size="sm" onClick={changeToToday}>Today</Button>
         </div>
         <Button onClick={() => setShowForm((open) => !open)} aria-expanded={showForm}>
           {showForm ? <X data-icon="inline-start" /> : <Plus data-icon="inline-start" />}
@@ -198,12 +230,12 @@ export function JournalTimeCalendar() {
 
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <CalendarClock className="size-4 text-primary" aria-hidden="true" />
-        <span>Showing the focus day with one day of context on either side.</span>
+        <span>Showing {selectedDayCount} selected {selectedDayCount === 1 ? 'day' : 'days'} with one context day on either side ({days.length} days total).</span>
         {isLoading && <span aria-live="polite">Loading events…</span>}
       </div>
 
       <div className="overflow-x-auto rounded-lg border bg-card">
-        <div className="flex min-w-[780px]">
+        <div className="flex" style={{ minWidth: 56 + days.length * 240 }}>
           <div className="w-14 shrink-0 border-r bg-muted/20 pt-14">
             {Array.from({ length: 24 }, (_, hour) => (
               <div key={hour} className="relative h-[60px] pr-2 text-right font-mono text-[10px] text-muted-foreground">
@@ -211,17 +243,18 @@ export function JournalTimeCalendar() {
               </div>
             ))}
           </div>
-          <div className="grid min-w-0 flex-1 grid-cols-3 divide-x">
+          <div className="grid min-w-0 flex-1 divide-x" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(240px, 1fr))` }}>
             {days.map((day, index) => {
               const key = dateKey(day)
               const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate())
               const dayEvents = eventsByDay.get(key) ?? []
               const positioned = layoutEvents(dayEvents, dayStart)
-              const focus = index === 1
+              const focus = key >= selectedStart && key <= selectedEnd
+              const contextLabel = index === 0 ? 'Previous context' : index === days.length - 1 ? 'Next context' : 'Selected range'
               return (
                 <section key={key} aria-label={dayFormatter.format(day)} className={cn('min-w-[240px]', focus && 'bg-primary/[0.025]')}>
                   <header className="sticky top-14 z-10 flex h-14 flex-col justify-center border-b bg-card/95 px-3 backdrop-blur">
-                    <span className={cn('font-mono text-[10px] uppercase tracking-widest', focus ? 'text-primary' : 'text-muted-foreground')}>{index === 0 ? 'Previous day' : index === 1 ? 'Focus day' : 'Next day'}</span>
+                    <span className={cn('font-mono text-[10px] uppercase tracking-widest', focus ? 'text-primary' : 'text-muted-foreground')}>{contextLabel}</span>
                     <h2 className="text-sm font-semibold">{dayFormatter.format(day)}</h2>
                   </header>
                   <div className="relative" style={{ height: DAY_HEIGHT, backgroundImage: 'linear-gradient(to bottom, transparent 59px, var(--border) 60px)', backgroundSize: `100% ${HOUR_HEIGHT}px` }}>
