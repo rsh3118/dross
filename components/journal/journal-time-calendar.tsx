@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useMemo, useRef, useState, useTransition } from 'react'
 import useSWR from 'swr'
 import { ArrowLeft, ArrowRight, CalendarClock, Clock3, Plus, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -75,18 +75,22 @@ function layoutEvents(events: JournalTimeEvent[], dayStart: Date) {
   return arranged.map((item) => ({ ...item, laneCount: laneEnds.length }))
 }
 
-export function JournalTimeCalendar() {
+export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { initialStartDate?: string; initialEndDate?: string }) {
   const today = dateKey(new Date())
-  const [selectedStart, setSelectedStart] = useState(today)
-  const [selectedEnd, setSelectedEnd] = useState(today)
+  const initialStart = initialStartDate ?? today
+  const initialEnd = initialEndDate ?? initialStart
+  const [selectedStart, setSelectedStart] = useState(initialStart)
+  const [selectedEnd, setSelectedEnd] = useState(initialEnd)
   const [showForm, setShowForm] = useState(false)
   const [kind, setKind] = useState<'activity' | 'interaction'>('activity')
   const [title, setTitle] = useState('')
   const [person, setPerson] = useState('')
   const [details, setDetails] = useState('')
-  const [startsAt, setStartsAt] = useState(() => dateTimeInput(today, 9))
-  const [endsAt, setEndsAt] = useState(() => dateTimeInput(today, 10))
+  const [startsAt, setStartsAt] = useState(() => dateTimeInput(initialStart, 9))
+  const [endsAt, setEndsAt] = useState(() => dateTimeInput(initialStart, 10))
   const [pending, startTransition] = useTransition()
+  const dragRef = useRef<{ day: string; start: number; end: number } | null>(null)
+  const [drag, setDrag] = useState<{ day: string; start: number; end: number } | null>(null)
 
   const days = useMemo(() => {
     const selectedDays: Date[] = []
@@ -170,6 +174,56 @@ export function JournalTimeCalendar() {
     })
   }
 
+  function minuteAtPointer(event: React.PointerEvent<HTMLDivElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const raw = ((event.clientY - bounds.top) / bounds.height) * 24 * 60
+    return Math.max(0, Math.min(24 * 60, Math.floor(raw / 15) * 15))
+  }
+
+  function beginSlotDrag(event: React.PointerEvent<HTMLDivElement>, day: string) {
+    if (event.button !== 0) return
+    const start = Math.min(24 * 60 - 15, minuteAtPointer(event))
+    const next = { day, start, end: start }
+    dragRef.current = next
+    setDrag(next)
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function moveSlotDrag(event: React.PointerEvent<HTMLDivElement>) {
+    const active = dragRef.current
+    if (!active) return
+    const next = { ...active, end: minuteAtPointer(event) }
+    dragRef.current = next
+    setDrag(next)
+  }
+
+  function cancelSlotDrag() {
+    dragRef.current = null
+    setDrag(null)
+  }
+
+  function finishSlotDrag(event: React.PointerEvent<HTMLDivElement>) {
+    const active = dragRef.current
+    if (!active) return
+    const endPoint = minuteAtPointer(event)
+    const startMinute = Math.min(active.start, endPoint)
+    const endMinute = Math.min(24 * 60, Math.max(active.start, endPoint) - startMinute < 15 ? startMinute + 30 : Math.max(active.start, endPoint))
+    const start = atLocalMidnight(active.day)
+    const end = atLocalMidnight(active.day)
+    start.setMinutes(startMinute)
+    end.setMinutes(endMinute)
+    setKind('activity')
+    setTitle('')
+    setPerson('')
+    setDetails('')
+    setStartsAt(localDateTimeValue(start))
+    setEndsAt(localDateTimeValue(end))
+    setShowForm(true)
+    dragRef.current = null
+    setDrag(null)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+  }
+
   return (
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -223,7 +277,7 @@ export function JournalTimeCalendar() {
           </label>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={pending || !title.trim() || new Date(endsAt) <= new Date(startsAt)}>{pending ? 'Saving…' : 'Save time slot'}</Button>
-            <p className="text-xs text-muted-foreground">Overlapping time slots are allowed.</p>
+            <p className="text-sm text-muted-foreground">Overlapping time slots are allowed. Drag across a day to set the start and end times.</p>
           </div>
         </form>
       )}
@@ -257,14 +311,25 @@ export function JournalTimeCalendar() {
                     <span className={cn('font-mono text-[10px] uppercase tracking-widest', focus ? 'text-primary' : 'text-muted-foreground')}>{contextLabel}</span>
                     <h2 className="text-sm font-semibold">{dayFormatter.format(day)}</h2>
                   </header>
-                  <div className="relative" style={{ height: DAY_HEIGHT, backgroundImage: 'linear-gradient(to bottom, transparent 59px, var(--border) 60px)', backgroundSize: `100% ${HOUR_HEIGHT}px` }}>
+                  <div
+                    className="relative touch-none select-none"
+                    style={{ height: DAY_HEIGHT, backgroundImage: 'linear-gradient(to bottom, transparent 59px, var(--border) 60px)', backgroundSize: `100% ${HOUR_HEIGHT}px` }}
+                    onPointerDown={(event) => beginSlotDrag(event, key)}
+                    onPointerMove={moveSlotDrag}
+                    onPointerUp={finishSlotDrag}
+                    onPointerCancel={cancelSlotDrag}
+                    aria-label={`Drag to create a time slot on ${dayFormatter.format(day)}`}
+                  >
+                    {drag?.day === key && (
+                      <div className="pointer-events-none absolute left-1 right-1 z-20 rounded border-2 border-primary bg-primary/15" style={{ top: Math.min(drag.start, drag.end), height: Math.max(15, Math.abs(drag.end - drag.start)) }} aria-hidden="true" />
+                    )}
                     {positioned.map(({ event, start, end, startsBefore, endsAfter, lane, laneCount }) => {
                       const top = start * HOUR_HEIGHT / 60
                       const height = Math.max(34, (end - start) * HOUR_HEIGHT / 60)
                       const startLabel = startsBefore ? 'Continued' : timeFormatter.format(new Date(event.startAt))
                       const endLabel = endsAfter ? 'Continues' : timeFormatter.format(new Date(event.endAt))
                       return (
-                        <article key={event.id} className={cn('absolute overflow-hidden rounded-md border p-1.5 text-xs shadow-sm', event.kind === 'interaction' ? 'border-accent/50 bg-accent/10' : 'border-primary/40 bg-primary/10')} style={{ top, height, left: `calc(${lane * (100 / laneCount)}% + 4px)`, width: `calc(${100 / laneCount}% - 8px)` }}>
+                        <article key={event.id} onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()} className={cn('absolute overflow-hidden rounded-md border p-1.5 text-xs shadow-sm', event.kind === 'interaction' ? 'border-accent/50 bg-accent/10' : 'border-primary/40 bg-primary/10')} style={{ top, height, left: `calc(${lane * (100 / laneCount)}% + 4px)`, width: `calc(${100 / laneCount}% - 8px)` }}>
                           <div className="flex items-start justify-between gap-1">
                             <h3 className="min-w-0 truncate font-semibold">{event.title}</h3>
                             <button type="button" onClick={() => removeEvent(event.id)} aria-label={`Remove ${event.title}`} disabled={pending} className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -285,7 +350,7 @@ export function JournalTimeCalendar() {
           </div>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">Events can cross midnight. They appear on every day they overlap, including the previous and following day.</p>
+      <p className="text-sm text-muted-foreground">Time slots are saved to your journal and remain visible when you revisit these dates or choose a range that overlaps them. Events can cross midnight and appear on every day they overlap.</p>
     </section>
   )
 }
