@@ -677,6 +677,20 @@ export const dossierComments = pgTable('dossier_comments', {
   userCreatedAtIdx: index('dossier_comments_user_created_at_idx').on(table.userId, table.createdAt),
 }))
 
+export const selfDossierAreas = pgTable('self_dossier_areas', {
+  id: serial('id').primaryKey(),
+  userId: text('userId').notNull(),
+  title: text('title').notNull(),
+  relationship: text('relationship').notNull().default(''),
+  currentState: text('current_state').notNull().default(''),
+  careNotes: text('care_notes').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  userUpdatedIdx: index('self_dossier_areas_user_updated_idx').on(table.userId, table.updatedAt),
+}))
+
+export type SelfDossierArea = typeof selfDossierAreas.$inferSelect
 export type DossierPerson = typeof dossierPeople.$inferSelect
 export type DossierComment = typeof dossierComments.$inferSelect
 export type DossierHistoryRecord = typeof dossierHistory.$inferSelect

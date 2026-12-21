@@ -9,6 +9,7 @@ import {
   dossierHistory,
   dossierPeople,
   dossierReflections,
+  selfDossierAreas,
   type DossierHistorySource,
   type DossierReflectionActor,
 } from '@/lib/db/schema'
@@ -218,6 +219,54 @@ export async function createDossierReflection(raw: z.input<typeof reflectionFiel
   revalidateDossier(data.personId)
   return reflection
 }
+
+const selfDossierFields = z.object({
+  title: z.string().trim().min(1).max(120),
+  relationship: z.string().trim().max(6000),
+  currentState: z.string().trim().max(6000),
+  careNotes: z.string().trim().max(6000),
+})
+
+function revalidateSelfDossier() {
+  revalidatePath('/dosier')
+  revalidatePath('/dosier/self')
+}
+
+export async function listSelfDossierAreas() {
+  const userId = await getUserId()
+  return db.select().from(selfDossierAreas)
+    .where(eq(selfDossierAreas.userId, userId))
+    .orderBy(asc(selfDossierAreas.title))
+}
+
+export async function createSelfDossierArea(raw: z.input<typeof selfDossierFields>) {
+  const userId = await getUserId()
+  const data = selfDossierFields.parse(raw)
+  const [area] = await db.insert(selfDossierAreas).values({ userId, ...data }).returning()
+  revalidateSelfDossier()
+  return area
+}
+
+export async function saveSelfDossierArea(id: number, raw: z.input<typeof selfDossierFields>) {
+  const userId = await getUserId()
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid self-dossier area')
+  const data = selfDossierFields.parse(raw)
+  const [area] = await db.update(selfDossierAreas)
+    .set({ ...data, updatedAt: new Date() })
+    .where(and(eq(selfDossierAreas.id, id), eq(selfDossierAreas.userId, userId)))
+    .returning()
+  if (area) revalidateSelfDossier()
+  return area
+}
+
+export async function deleteSelfDossierArea(id: number) {
+  const userId = await getUserId()
+  if (!Number.isSafeInteger(id) || id < 1) return
+  await db.delete(selfDossierAreas)
+    .where(and(eq(selfDossierAreas.id, id), eq(selfDossierAreas.userId, userId)))
+  revalidateSelfDossier()
+}
+
 
 export async function deleteDossierReflection(id: number, personId: number) {
   const userId = await getUserId()
