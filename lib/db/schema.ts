@@ -523,6 +523,7 @@ export type JournalTimeSpent = {
 }
 
 export type JournalExperience = {
+  temperature?: 'cool' | 'warm' | 'hot'
   person?: string
   personId?: number
   whatHappened?: string
@@ -542,6 +543,13 @@ export type JournalTrackingBody = {
 export type DailyJournalBody = JournalTrackingBody & {
   positiveFeelings: JournalFeeling[]
   negativeFeelings: JournalFeeling[]
+  challengeOpportunities: { challenge: string; opportunity: string }[]
+  wentBad?: string[]
+  didWell?: string[]
+  canAccept?: string[]
+  cannotAccept?: string[]
+  canImprove?: string[]
+  appreciations?: string[]
   reflectionsAboutMyself: string[]
   reflectionsAboutMyWorld: string[]
   learnedAboutMyself: string[]
