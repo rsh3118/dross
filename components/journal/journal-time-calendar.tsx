@@ -92,8 +92,9 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
   const [startsAt, setStartsAt] = useState(() => dateTimeInput(initialStart, 9))
   const [endsAt, setEndsAt] = useState(() => dateTimeInput(initialStart, 10))
   const [pending, startTransition] = useTransition()
-  const dragRef = useRef<{ day: string; start: number; end: number } | null>(null)
-  const [drag, setDrag] = useState<{ day: string; start: number; end: number } | null>(null)
+  const calendarGridRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ startDay: string; endDay: string; startMinute: number; endMinute: number } | null>(null)
+  const [drag, setDrag] = useState<{ startDay: string; endDay: string; startMinute: number; endMinute: number } | null>(null)
 
   const days = useMemo(() => {
     const selectedDays: Date[] = []
@@ -211,16 +212,32 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
     })
   }
 
-  function minuteAtPointer(event: React.PointerEvent<HTMLDivElement>) {
-    const bounds = event.currentTarget.getBoundingClientRect()
-    const raw = ((event.clientY - bounds.top) / bounds.height) * 24 * 60
-    return Math.max(0, Math.min(24 * 60, Math.floor(raw / 15) * 15))
+  function pointerPosition(event: React.PointerEvent<HTMLDivElement>) {
+    const columns = Array.from(calendarGridRef.current?.querySelectorAll<HTMLElement>('[data-day-key]') ?? [])
+    const column = columns.find((candidate) => {
+      const bounds = candidate.getBoundingClientRect()
+      return event.clientX >= bounds.left && event.clientX <= bounds.right
+    }) ?? columns.reduce<HTMLElement | null>((closest, candidate) => {
+      if (!closest) return candidate
+      const bounds = candidate.getBoundingClientRect()
+      const closestBounds = closest.getBoundingClientRect()
+      return Math.abs(event.clientX - bounds.left) < Math.abs(event.clientX - closestBounds.left) ? candidate : closest
+    }, null)
+    if (!column) return null
+    const bounds = column.getBoundingClientRect()
+    const rawMinute = ((event.clientY - bounds.top - 56) / DAY_HEIGHT) * 24 * 60
+    return {
+      day: column.dataset.dayKey!,
+      minute: Math.max(0, Math.min(24 * 60, Math.floor(rawMinute / 15) * 15)),
+    }
   }
 
-  function beginSlotDrag(event: React.PointerEvent<HTMLDivElement>, day: string) {
-    if (event.button !== 0) return
-    const start = Math.min(24 * 60 - 15, minuteAtPointer(event))
-    const next = { day, start, end: start }
+  function beginSlotDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || !(event.target instanceof Element) || !event.target.closest('[data-time-surface]')) return
+    const position = pointerPosition(event)
+    if (!position) return
+    const startMinute = Math.min(24 * 60 - 15, position.minute)
+    const next = { startDay: position.day, endDay: position.day, startMinute, endMinute: startMinute }
     dragRef.current = next
     setDrag(next)
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -228,8 +245,9 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
 
   function moveSlotDrag(event: React.PointerEvent<HTMLDivElement>) {
     const active = dragRef.current
-    if (!active) return
-    const next = { ...active, end: minuteAtPointer(event) }
+    const position = pointerPosition(event)
+    if (!active || !position) return
+    const next = { ...active, endDay: position.day, endMinute: position.minute }
     dragRef.current = next
     setDrag(next)
   }
@@ -241,21 +259,23 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
 
   function finishSlotDrag(event: React.PointerEvent<HTMLDivElement>) {
     const active = dragRef.current
-    if (!active) return
-    const endPoint = minuteAtPointer(event)
-    const startMinute = Math.min(active.start, endPoint)
-    const endMinute = Math.min(24 * 60, Math.max(active.start, endPoint) - startMinute < 15 ? startMinute + 30 : Math.max(active.start, endPoint))
-    const start = atLocalMidnight(active.day)
-    const end = atLocalMidnight(active.day)
-    start.setMinutes(startMinute)
-    end.setMinutes(endMinute)
+    const position = pointerPosition(event)
+    if (!active || !position) return
+    const start = atLocalMidnight(active.startDay)
+    start.setMinutes(active.startMinute)
+    const end = atLocalMidnight(position.day)
+    end.setMinutes(position.minute)
+    const startMs = Math.min(start.getTime(), end.getTime())
+    const endMs = Math.max(start.getTime(), end.getTime())
+    const finalStart = new Date(startMs)
+    const finalEnd = new Date(endMs - startMs < 15 * 60_000 ? startMs + 30 * 60_000 : endMs)
     setEditingEvent(null)
     setKind('activity')
     setTitle('')
     setPerson('')
     setDetails('')
-    setStartsAt(localDateTimeValue(start))
-    setEndsAt(localDateTimeValue(end))
+    setStartsAt(localDateTimeValue(finalStart))
+    setEndsAt(localDateTimeValue(finalEnd))
     setFormOpen(true)
     dragRef.current = null
     setDrag(null)
@@ -299,23 +319,14 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
           <form id="journal-time-event-form" onSubmit={saveEvent} className="flex flex-col gap-5">
             <FieldGroup className="gap-4">
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field>
-                  <FieldLabel htmlFor="journal-event-kind">Type</FieldLabel>
-                  <select id="journal-event-kind" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
-                    <option value="activity">Activity</option>
-                    <option value="interaction">Interaction</option>
-                  </select>
+                <Field className="sm:col-span-2">
+                  <FieldLabel htmlFor="journal-event-title">Activity or interaction</FieldLabel>
+                  <Input id="journal-event-title" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Morning walk, focused work, dinner with Maya" />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="journal-event-title">{kind === 'activity' ? 'What happened?' : 'Interaction'}</FieldLabel>
-                  <Input id="journal-event-title" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} placeholder={kind === 'activity' ? 'e.g. Morning walk, focused work' : 'e.g. Dinner with Maya'} />
+                  <FieldLabel htmlFor="journal-event-person">With (optional)</FieldLabel>
+                  <Input id="journal-event-person" maxLength={200} value={person} onChange={(event) => setPerson(event.target.value)} placeholder="Person" />
                 </Field>
-                {kind === 'interaction' && (
-                  <Field>
-                    <FieldLabel htmlFor="journal-event-person">With</FieldLabel>
-                    <Input id="journal-event-person" maxLength={200} value={person} onChange={(event) => setPerson(event.target.value)} placeholder="Person" />
-                  </Field>
-                )}
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
@@ -357,8 +368,16 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
               </div>
             ))}
           </div>
-          <div className="grid min-w-0 flex-1 divide-x" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(240px, 1fr))` }}>
-            {days.map((day, index) => {
+              <div
+                ref={calendarGridRef}
+                className="grid min-w-0 flex-1 divide-x"
+                style={{ gridTemplateColumns: `repeat(${days.length}, minmax(240px, 1fr))` }}
+                onPointerDown={beginSlotDrag}
+                onPointerMove={moveSlotDrag}
+                onPointerUp={finishSlotDrag}
+                onPointerCancel={cancelSlotDrag}
+              >
+                {days.map((day, index) => {
               const key = dateKey(day)
               const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate())
               const dayEvents = eventsByDay.get(key) ?? []
@@ -366,30 +385,33 @@ export function JournalTimeCalendar({ initialStartDate, initialEndDate }: { init
               const focus = key >= selectedStart && key <= selectedEnd
               const contextLabel = index === 0 ? 'Previous context' : index === days.length - 1 ? 'Next context' : 'Selected range'
               return (
-                <section key={key} aria-label={dayFormatter.format(day)} className={cn('min-w-[240px]', focus && 'bg-primary/[0.025]')}>
+                <section key={key} data-day-key={key} aria-label={dayFormatter.format(day)} className={cn('min-w-[240px]', focus && 'bg-primary/[0.025]')}>
                   <header className="sticky top-14 z-10 flex h-14 flex-col justify-center border-b bg-card/95 px-3 backdrop-blur">
                     <span className={cn('font-mono text-[10px] uppercase tracking-widest', focus ? 'text-primary' : 'text-muted-foreground')}>{contextLabel}</span>
                     <h2 className="text-sm font-semibold">{dayFormatter.format(day)}</h2>
                   </header>
                   <div
+                    data-time-surface
                     className="relative touch-none select-none"
                     style={{ height: DAY_HEIGHT, backgroundImage: 'linear-gradient(to bottom, transparent 59px, var(--border) 60px)', backgroundSize: `100% ${HOUR_HEIGHT}px` }}
-                    onPointerDown={(event) => beginSlotDrag(event, key)}
-                    onPointerMove={moveSlotDrag}
-                    onPointerUp={finishSlotDrag}
-                    onPointerCancel={cancelSlotDrag}
                     aria-label={`Drag to create a time slot on ${dayFormatter.format(day)}`}
                   >
-                    {drag?.day === key && (
-                      <div className="pointer-events-none absolute left-1 right-1 z-20 rounded border-2 border-primary bg-primary/15" style={{ top: Math.min(drag.start, drag.end), height: Math.max(15, Math.abs(drag.end - drag.start)) }} aria-hidden="true" />
-                    )}
+                    {drag && key >= (drag.startDay < drag.endDay ? drag.startDay : drag.endDay) && key <= (drag.startDay > drag.endDay ? drag.startDay : drag.endDay) && (() => {
+                      const firstDay = drag.startDay < drag.endDay ? drag.startDay : drag.endDay
+                      const lastDay = drag.startDay > drag.endDay ? drag.startDay : drag.endDay
+                      const top = key === firstDay ? (drag.startDay === firstDay ? drag.startMinute : drag.endMinute) : 0
+                      const bottom = key === lastDay ? (drag.endDay === lastDay ? drag.endMinute : drag.startMinute) : 24 * 60
+                      const upper = Math.min(top, bottom)
+                      const lower = Math.max(top, bottom)
+                      return <div className="pointer-events-none absolute left-1 right-1 z-20 rounded border-2 border-primary bg-primary/15" style={{ top: upper / 60 * HOUR_HEIGHT, height: Math.max(15, (lower - upper) / 60 * HOUR_HEIGHT) }} aria-hidden="true" />
+                    })()}
                     {positioned.map(({ event, start, end, startsBefore, endsAfter, lane, laneCount }) => {
                       const top = start * HOUR_HEIGHT / 60
                       const height = Math.max(34, (end - start) * HOUR_HEIGHT / 60)
                       const startLabel = startsBefore ? 'Continued' : timeFormatter.format(new Date(event.startAt))
                       const endLabel = endsAfter ? 'Continues' : timeFormatter.format(new Date(event.endAt))
                       return (
-                        <article key={event.id} onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()} className={cn('absolute overflow-hidden rounded-md border text-xs shadow-sm', event.kind === 'interaction' ? 'border-accent/50 bg-accent/10' : 'border-primary/40 bg-primary/10')} style={{ top, height, left: `calc(${lane * (100 / laneCount)}% + 4px)`, width: `calc(${100 / laneCount}% - 8px)` }}>
+                        <article key={event.id} onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()} className="absolute overflow-hidden rounded-md border border-primary/40 bg-primary/10 text-xs shadow-sm" style={{ top, height, left: `calc(${lane * (100 / laneCount)}% + 4px)`, width: `calc(${100 / laneCount}% - 8px)` }}>
                           <button type="button" onClick={() => openEditForm(event)} aria-label={`Edit ${event.title}, ${startLabel} to ${endLabel}`} className="flex h-full w-full flex-col gap-0.5 overflow-hidden p-1.5 pr-6 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                             <h3 className="w-full truncate font-semibold">{event.title}</h3>
                             <p className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground"><Clock3 className="size-3" />{startLabel}–{endLabel}</p>
