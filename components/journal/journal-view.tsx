@@ -31,6 +31,7 @@ import { ListEditor } from './list-editor'
 import { FeelingsEditor } from './feelings-editor'
 import { TrackingEditors } from './tracking-editors'
 import { JournalTasks } from './journal-tasks'
+import { JournalTimeCalendar } from './journal-time-calendar'
 
 type Tab = JournalType
 type DateSelection = { start: string; end: string }
@@ -40,7 +41,7 @@ function localToday() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
-export function JournalView({ entries, initialEntryId, initialTab }: { entries: JournalEntry[]; initialEntryId: number | null; initialTab: Tab }) {
+export function JournalView({ entries, initialEntryId, initialTab, activityCalendarMode = false }: { entries: JournalEntry[]; initialEntryId: number | null; initialTab: Tab; activityCalendarMode?: boolean }) {
   const [tab, setTab] = useState<Tab>(initialTab)
   const [selectedId, setSelectedId] = useState<number | null>(initialEntryId)
   const [localEntry, setLocalEntry] = useState<JournalEntry | null>(null)
@@ -132,7 +133,7 @@ export function JournalView({ entries, initialEntryId, initialTab }: { entries: 
       {creating || selected ? (
         <div className="flex min-w-0 flex-col gap-6">
           {tab === 'daily' ? (
-            <DailyEditor key={creating ? 'new-daily' : selected!.id} entry={creating ? undefined : selected!} entryControls={entryControls} taskDate={taskDate} creation={creation} />
+            <DailyEditor key={creating ? 'new-daily' : selected!.id} entry={creating ? undefined : selected!} entryControls={entryControls} taskDate={taskDate} creation={creation} activityCalendarMode={activityCalendarMode} />
           ) : (
             <RelationshipEditor key={creating ? 'new-relationship' : selected!.id} entry={creating ? undefined : selected!} entryControls={entryControls} taskDate={taskDate} creation={creation} />
           )}
@@ -397,7 +398,7 @@ function CreateActions({ creation }: { creation?: CreationControls }) {
   )
 }
 
-function DailyEditor({ entry, entryControls, taskDate, creation }: { entry?: JournalEntry; entryControls: React.ReactNode; taskDate?: DateSelection; creation?: CreationControls }) {
+function DailyEditor({ entry, entryControls, taskDate, creation, activityCalendarMode }: { entry?: JournalEntry; entryControls: React.ReactNode; taskDate?: DateSelection; creation?: CreationControls; activityCalendarMode: boolean }) {
   const initial = (entry?.body ?? {}) as Partial<DailyJournalBody>
   const [summary, setSummary] = useState(entry?.summary ?? '')
   const [body, setBody] = useState<DailyJournalBody>({ ...emptyDailyBody(), ...initial })
@@ -455,10 +456,15 @@ function DailyEditor({ entry, entryControls, taskDate, creation }: { entry?: Jou
     >
       {entryControls}
       <JournalTasks key={entry ? `${entry.id}-${new Date(entry.entryDate).toISOString()}-${entry.entryEndDate ?? ''}` : 'new-tasks'} entry={entry} dateSelection={taskDate} />
-      <TrackingEditors
-        experiences={journalExperiencesFromBody(body)}
-        onExperiencesChange={updateExperiences}
-      />
+      {activityCalendarMode ? (
+        <JournalTimeCalendar
+          key={`${entry?.id ?? 'new'}-${entry ? new Date(entry.entryDate).toISOString().slice(0, 10) : taskDate?.start ?? localToday()}`}
+          initialStartDate={entry ? new Date(entry.entryDate).toISOString().slice(0, 10) : taskDate?.start ?? localToday()}
+          initialEndDate={entry?.entryEndDate ?? taskDate?.end ?? (entry ? new Date(entry.entryDate).toISOString().slice(0, 10) : taskDate?.start ?? localToday())}
+        />
+      ) : (
+        <TrackingEditors experiences={journalExperiencesFromBody(body)} onExperiencesChange={updateExperiences} />
+      )}
 
       <section aria-labelledby={`feelings-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
         <h3 id={`feelings-${entry?.id ?? 'new'}`} className="font-mono text-xs uppercase tracking-widest text-primary">Feelings &amp; the day</h3>
