@@ -58,3 +58,27 @@ export async function ensureAmazonImportJobsTable() {
     )
   `)
 }
+
+let journalTimeEventsTableReady: Promise<void> | undefined
+
+export function ensureJournalTimeEventsTable() {
+  journalTimeEventsTableReady ??= pool.query(`
+    CREATE TABLE IF NOT EXISTS journal_time_events (
+      id serial PRIMARY KEY,
+      "userId" text NOT NULL,
+      kind text NOT NULL DEFAULT 'activity',
+      title text NOT NULL,
+      person text,
+      details text NOT NULL DEFAULT '',
+      start_at timestamptz NOT NULL,
+      end_at timestamptz NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      CONSTRAINT journal_time_events_valid_range CHECK (end_at > start_at)
+    )
+  `).then(() => undefined).catch((error) => {
+    journalTimeEventsTableReady = undefined
+    throw error
+  })
+  return journalTimeEventsTableReady
+}

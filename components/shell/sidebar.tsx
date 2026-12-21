@@ -15,6 +15,7 @@ import {
   ShoppingBag,
   Mountain,
   NotebookPen,
+  CalendarClock,
   Settings,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -25,6 +26,7 @@ export const NAV = [
   { href: '/tasks', label: 'Tasks', icon: CheckSquare, key: 'g k' },
   { href: '/structure', label: 'Structure', icon: Mountain, key: 'g m' },
   { href: '/journal', label: 'Journal', icon: NotebookPen, key: 'g j' },
+  { href: '/journal-v2', label: 'Journal v2', icon: CalendarClock, key: 'g 2' },
   { href: '/dosier', label: 'Dosier', icon: ContactRound, key: 'g d' },
   { href: '/wiki', label: 'Wiki', icon: BookOpen, key: 'g w' },
   { href: '/agents', label: 'Agents', icon: Bot, key: 'g a' },
