@@ -698,7 +698,54 @@ export const selfDossierAreas = pgTable('self_dossier_areas', {
   userUpdatedIdx: index('self_dossier_areas_user_updated_idx').on(table.userId, table.updatedAt),
 }))
 
+export type SelfDossierCommentTarget = 'area' | 'history' | 'reflection'
+export type SelfDossierCommentAction = 'create' | 'update' | 'delete'
+
+export const selfDossierHistory = pgTable('self_dossier_history', {
+  id: serial('id').primaryKey(),
+  userId: text('userId').notNull(),
+  areaId: integer('area_id').notNull(),
+  title: text('title'),
+  content: text('content').notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }),
+  sourceType: text('source_type').$type<DossierHistorySource>().notNull().default('manual'),
+  sourceJournalEntryId: integer('source_journal_entry_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  userAreaOccurredIdx: index('self_dossier_history_user_area_occurred_idx').on(table.userId, table.areaId, table.occurredAt.desc(), table.createdAt.desc()),
+}))
+
+export const selfDossierReflections = pgTable('self_dossier_reflections', {
+  id: serial('id').primaryKey(),
+  userId: text('userId').notNull(),
+  areaId: integer('area_id').notNull(),
+  content: text('content').notNull(),
+  actor: text('actor').$type<DossierReflectionActor>().notNull().default('me'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  userAreaCreatedIdx: index('self_dossier_reflections_user_area_created_idx').on(table.userId, table.areaId, table.createdAt.desc()),
+}))
+
+export const selfDossierComments = pgTable('self_dossier_comments', {
+  id: serial('id').primaryKey(),
+  userId: text('userId').notNull(),
+  areaId: integer('area_id').notNull(),
+  areaTitle: text('area_title').notNull(),
+  targetType: text('target_type').$type<SelfDossierCommentTarget>().notNull(),
+  targetId: integer('target_id'),
+  action: text('action').$type<SelfDossierCommentAction>().notNull(),
+  actor: text('actor').$type<DossierReflectionActor>().notNull().default('me'),
+  comment: text('comment').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  userAreaCreatedIdx: index('self_dossier_comments_user_area_created_idx').on(table.userId, table.areaId, table.createdAt.desc()),
+}))
+
 export type SelfDossierArea = typeof selfDossierAreas.$inferSelect
+export type SelfDossierHistoryRecord = typeof selfDossierHistory.$inferSelect
+export type SelfDossierReflection = typeof selfDossierReflections.$inferSelect
+export type SelfDossierComment = typeof selfDossierComments.$inferSelect
 export type DossierPerson = typeof dossierPeople.$inferSelect
 export type DossierComment = typeof dossierComments.$inferSelect
 export type DossierHistoryRecord = typeof dossierHistory.$inferSelect
