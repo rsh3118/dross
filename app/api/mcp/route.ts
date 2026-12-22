@@ -372,7 +372,11 @@ export async function POST(request: Request) {
     return response
   }
   if (body.method === 'notifications/initialized') return new NextResponse(null, { status: 202 })
-  if (body.method === 'tools/list') return NextResponse.json({ jsonrpc: '2.0', id: body.id, result: { tools } })
+  if (body.method === 'tools/list') {
+    const response = NextResponse.json({ jsonrpc: '2.0', id: body.id, result: { tools } })
+    response.headers.set('Cache-Control', 'no-store, max-age=0')
+    return response
+  }
 
   if (body.method !== 'tools/call') return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32601, message: 'Method not found' } })
 
