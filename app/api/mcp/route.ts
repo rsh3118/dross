@@ -16,6 +16,9 @@ import {
   dossierPeople,
   dossierReflections,
   selfDossierAreas,
+  selfDossierComments,
+  selfDossierHistory,
+  selfDossierReflections,
   gmailConnections,
   interests,
   journalEntries,
@@ -35,6 +38,7 @@ import {
   wikiPages,
   wikiRevisions,
   type DossierHistorySource,
+  type DossierReflectionActor,
   type DailyJournalBody,
   type JournalBody,
   type JournalType,
@@ -152,10 +156,15 @@ const tools = [
   { name: 'create_dossier_reflection', description: 'Add a relationship reflection and attribute it to me or AI. Actor defaults to AI when omitted.', inputSchema: { type: 'object', required: ['personId', 'content'], properties: { personId: { type: 'integer', minimum: 1 }, content: { type: 'string', minLength: 1, maxLength: 12000 }, actor: { type: 'string', enum: ['me', 'ai'] } } } },
   { name: 'delete_dossier_reflection', description: 'Delete a reflection belonging to a person in the authenticated user’s Dosier.', inputSchema: { type: 'object', required: ['personId', 'reflectionId'], properties: { personId: { type: 'integer', minimum: 1 }, reflectionId: { type: 'integer', minimum: 1 } } } },
   { name: 'list_self_dossier_areas', description: 'List self-dossier areas belonging to the authenticated Dross user.', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
-  { name: 'get_self_dossier_area', description: 'Read one area in the authenticated user’s self dossier by ID.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } },
+  { name: 'get_self_dossier_area', description: 'Read one self-dossier area, including its dated history, attributed reflections, and timestamped change comments.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } },
   { name: 'create_self_dossier_area', description: 'Create an area in the authenticated user’s self dossier.', inputSchema: { type: 'object', required: ['title'], properties: { title: { type: 'string', minLength: 1, maxLength: 120 }, relationship: { type: 'string', maxLength: 6000 }, currentState: { type: 'string', maxLength: 6000 }, careNotes: { type: 'string', maxLength: 6000 } } } },
   { name: 'update_self_dossier_area', description: 'Update an area in the authenticated user’s self dossier.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 }, title: { type: 'string', minLength: 1, maxLength: 120 }, relationship: { type: 'string', maxLength: 6000 }, currentState: { type: 'string', maxLength: 6000 }, careNotes: { type: 'string', maxLength: 6000 } }, anyOf: [{ required: ['title'] }, { required: ['relationship'] }, { required: ['currentState'] }, { required: ['careNotes'] }] } },
-  { name: 'delete_self_dossier_area', description: 'Delete an area belonging to the authenticated user’s self dossier.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } },
+  { name: 'delete_self_dossier_area', description: 'Delete an area belonging to the authenticated user’s self dossier and its history and reflections.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } },
+  { name: 'list_self_dossier_comments', description: 'List timestamped, attributable changes across the authenticated user’s self dossier.', inputSchema: { type: 'object', properties: { areaId: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1, maximum: 200 } } } },
+  { name: 'create_self_dossier_history', description: 'Add a dated self-dossier history record. Records may be manual, journal-derived, or AI-authored; a supplied sourceJournalEntryId must belong to the authenticated user.', inputSchema: { type: 'object', required: ['areaId', 'content'], properties: { areaId: { type: 'integer', minimum: 1 }, title: { type: 'string', maxLength: 200 }, content: { type: 'string', minLength: 1, maxLength: 12000 }, occurredAt: { type: 'string', format: 'date-time' }, sourceType: { type: 'string', enum: ['manual', 'journal', 'ai'] }, sourceJournalEntryId: { type: 'integer', minimum: 1 } } } },
+  { name: 'delete_self_dossier_history', description: 'Delete a history record belonging to an area in the authenticated user’s self dossier.', inputSchema: { type: 'object', required: ['areaId', 'recordId'], properties: { areaId: { type: 'integer', minimum: 1 }, recordId: { type: 'integer', minimum: 1 } } } },
+  { name: 'create_self_dossier_reflection', description: 'Add a self-reflection to an area and attribute it to me or AI. Actor defaults to AI when omitted.', inputSchema: { type: 'object', required: ['areaId', 'content'], properties: { areaId: { type: 'integer', minimum: 1 }, content: { type: 'string', minLength: 1, maxLength: 12000 }, actor: { type: 'string', enum: ['me', 'ai'] } } } },
+  { name: 'delete_self_dossier_reflection', description: 'Delete a reflection belonging to an area in the authenticated user’s self dossier.', inputSchema: { type: 'object', required: ['areaId', 'reflectionId'], properties: { areaId: { type: 'integer', minimum: 1 }, reflectionId: { type: 'integer', minimum: 1 } } } },
   { name: 'create_wiki_page', description: 'Create a wiki page for the authenticated Dross user.', inputSchema: { type: 'object', required: ['title', 'content'], properties: { title: { type: 'string', maxLength: 200 }, content: { type: 'string', maxLength: 100000 }, summary: { type: 'string', maxLength: 2000 }, tags: { type: 'array', items: { type: 'string', maxLength: 80 }, maxItems: 30 }, status: { type: 'string', enum: ['draft', 'published'] } } } },
   { name: 'update_wiki_page', description: 'Update an existing wiki page belonging to the authenticated Dross user.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 }, title: { type: 'string', maxLength: 200 }, content: { type: 'string', maxLength: 100000 }, summary: { anyOf: [{ type: 'string', maxLength: 2000 }, { type: 'null' }] }, tags: { type: 'array', items: { type: 'string', maxLength: 80 }, maxItems: 30 }, status: { type: 'string', enum: ['draft', 'published'] } } } },
   { name: 'archive_wiki_page', description: 'Archive one of your wiki pages.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } },
@@ -197,7 +206,7 @@ const tools = [
 ]
 
 const schema = {
-  tables: ['tasks', 'task_comments', 'task_subtasks', 'mountains', 'boulders', 'wiki_pages', 'wiki_revisions', 'wiki_links', 'interests', 'agent_runs', 'proposals', 'newsletters', 'notifications', 'recordings', 'captured_tasks', 'journal_entries', 'dossier_people', 'dossier_history', 'dossier_reflections', 'dossier_comments', 'self_dossier_areas', 'amazon_purchases', 'amazon_import_jobs'],
+  tables: ['tasks', 'task_comments', 'task_subtasks', 'mountains', 'boulders', 'wiki_pages', 'wiki_revisions', 'wiki_links', 'interests', 'agent_runs', 'proposals', 'newsletters', 'notifications', 'recordings', 'captured_tasks', 'journal_entries', 'dossier_people', 'dossier_history', 'dossier_reflections', 'dossier_comments', 'self_dossier_areas', 'self_dossier_history', 'self_dossier_reflections', 'self_dossier_comments', 'amazon_purchases', 'amazon_import_jobs'],
   note: 'All data tools are authenticated and scoped to the current Dross user. Raw SQL is intentionally not exposed.',
 }
 
@@ -369,7 +378,7 @@ export async function POST(request: Request) {
 
   const name = body.params?.name
   const args = body.params?.arguments ?? {}
-  const requiredScope = name === 'get_database_schema' ? 'mcp:schema' : ['list_tasks', 'list_task_comments', 'list_wiki_pages', 'get_wiki_page', 'list_journal_entries', 'list_journal_tasks', 'list_journal_timeblocks', 'list_dossier_people', 'get_dossier_person', 'list_dossier_comments', 'list_self_dossier_areas', 'get_self_dossier_area', 'list_structure', 'get_planning_associations', 'list_structure_comments', 'list_interests', 'list_notifications', 'list_agent_runs', 'list_captured_tasks', 'list_proposals', 'list_newsletters', 'list_purchases', 'get_app_preferences', 'list_recordings', 'list_task_subtasks', 'list_wiki_revisions', 'search_dross', 'get_agent_run'].includes(name) ? 'mcp:read' : ['import_amazon_purchases', 'update_app_preferences', 'resolve_captured_task', 'resolve_all_captured_tasks', 'resolve_proposal', 'mark_all_notifications_read', 'run_agent', 'archive_wiki_page', 'restore_wiki_revision', 'set_task_status', 'archive_task', 'delete_task', 'research_task', 'create_task_subtask', 'update_task_subtask', 'complete_task_subtask', 'delete_task_subtask', 'create_task', 'update_task', 'add_task_comment', 'create_wiki_page', 'update_wiki_page', 'create_journal_entry', 'update_journal_entry', 'create_journal_timeblock', 'update_journal_timeblock', 'delete_journal_timeblock', 'analyze_journal_event_temperature', 'archive_journal_entry', 'create_journal_task', 'create_dossier_person', 'update_dossier_person', 'delete_dossier_person', 'create_dossier_history', 'delete_dossier_history', 'create_dossier_reflection', 'delete_dossier_reflection', 'create_self_dossier_area', 'update_self_dossier_area', 'delete_self_dossier_area', 'create_mountain', 'update_mountain', 'update_structure_details', 'add_structure_comment', 'set_planning_associations', 'archive_mountain', 'create_boulder', 'update_boulder', 'archive_boulder', 'add_interest', 'remove_interest', 'mark_notification_read'].includes(name) ? 'mcp:write' : null
+  const requiredScope = name === 'get_database_schema' ? 'mcp:schema' : ['list_tasks', 'list_task_comments', 'list_wiki_pages', 'get_wiki_page', 'list_journal_entries', 'list_journal_tasks', 'list_journal_timeblocks', 'list_dossier_people', 'get_dossier_person', 'list_dossier_comments', 'list_self_dossier_areas', 'get_self_dossier_area', 'list_self_dossier_comments', 'list_structure', 'get_planning_associations', 'list_structure_comments', 'list_interests', 'list_notifications', 'list_agent_runs', 'list_captured_tasks', 'list_proposals', 'list_newsletters', 'list_purchases', 'get_app_preferences', 'list_recordings', 'list_task_subtasks', 'list_wiki_revisions', 'search_dross', 'get_agent_run'].includes(name) ? 'mcp:read' : ['import_amazon_purchases', 'update_app_preferences', 'resolve_captured_task', 'resolve_all_captured_tasks', 'resolve_proposal', 'mark_all_notifications_read', 'run_agent', 'archive_wiki_page', 'restore_wiki_revision', 'set_task_status', 'archive_task', 'delete_task', 'research_task', 'create_task_subtask', 'update_task_subtask', 'complete_task_subtask', 'delete_task_subtask', 'create_task', 'update_task', 'add_task_comment', 'create_wiki_page', 'update_wiki_page', 'create_journal_entry', 'update_journal_entry', 'create_journal_timeblock', 'update_journal_timeblock', 'delete_journal_timeblock', 'analyze_journal_event_temperature', 'archive_journal_entry', 'create_journal_task', 'create_dossier_person', 'update_dossier_person', 'delete_dossier_person', 'create_dossier_history', 'delete_dossier_history', 'create_dossier_reflection', 'delete_dossier_reflection', 'create_self_dossier_area', 'update_self_dossier_area', 'delete_self_dossier_area', 'create_self_dossier_history', 'delete_self_dossier_history', 'create_self_dossier_reflection', 'delete_self_dossier_reflection', 'create_mountain', 'update_mountain', 'update_structure_details', 'add_structure_comment', 'set_planning_associations', 'archive_mountain', 'create_boulder', 'update_boulder', 'archive_boulder', 'add_interest', 'remove_interest', 'mark_notification_read'].includes(name) ? 'mcp:write' : null
   if (!requiredScope) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Unknown tool' } })
 
   let user: { id: string }
@@ -720,40 +729,202 @@ export async function POST(request: Request) {
     }).from(selfDossierAreas)
       .where(and(eq(selfDossierAreas.id, args.id), eq(selfDossierAreas.userId, user.id)))
       .limit(1)
-    value = area ?? { error: 'Self-dossier area not found' }
+    if (!area) value = { error: 'Self-dossier area not found' }
+    else {
+      const [history, reflections, comments] = await Promise.all([
+        db.select().from(selfDossierHistory)
+          .where(and(eq(selfDossierHistory.areaId, area.id), eq(selfDossierHistory.userId, user.id)))
+          .orderBy(desc(selfDossierHistory.occurredAt), desc(selfDossierHistory.createdAt)),
+        db.select().from(selfDossierReflections)
+          .where(and(eq(selfDossierReflections.areaId, area.id), eq(selfDossierReflections.userId, user.id)))
+          .orderBy(desc(selfDossierReflections.createdAt)),
+        db.select().from(selfDossierComments)
+          .where(and(eq(selfDossierComments.areaId, area.id), eq(selfDossierComments.userId, user.id)))
+          .orderBy(desc(selfDossierComments.createdAt)),
+      ])
+      value = { area, history, reflections, comments }
+    }
   } else if (name === 'create_self_dossier_area') {
     if (typeof args.title !== 'string' || !args.title.trim() || args.title.trim().length > 120 || (args.relationship !== undefined && (typeof args.relationship !== 'string' || args.relationship.trim().length > 6000)) || (args.currentState !== undefined && (typeof args.currentState !== 'string' || args.currentState.trim().length > 6000)) || (args.careNotes !== undefined && (typeof args.careNotes !== 'string' || args.careNotes.trim().length > 6000))) {
       return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid self-dossier area fields' } })
     }
-    const [area] = await db.insert(selfDossierAreas).values({
-      userId: user.id,
-      title: args.title.trim(),
-      relationship: args.relationship?.trim() ?? '',
-      currentState: args.currentState?.trim() ?? '',
-      careNotes: args.careNotes?.trim() ?? '',
-    }).returning({ id: selfDossierAreas.id, title: selfDossierAreas.title, relationship: selfDossierAreas.relationship, currentState: selfDossierAreas.currentState, careNotes: selfDossierAreas.careNotes, createdAt: selfDossierAreas.createdAt, updatedAt: selfDossierAreas.updatedAt })
-    value = area
+    value = await db.transaction(async (tx) => {
+      const [area] = await tx.insert(selfDossierAreas).values({
+        userId: user.id,
+        title: args.title.trim(),
+        relationship: args.relationship?.trim() ?? '',
+        currentState: args.currentState?.trim() ?? '',
+        careNotes: args.careNotes?.trim() ?? '',
+      }).returning({ id: selfDossierAreas.id, title: selfDossierAreas.title, relationship: selfDossierAreas.relationship, currentState: selfDossierAreas.currentState, careNotes: selfDossierAreas.careNotes, createdAt: selfDossierAreas.createdAt, updatedAt: selfDossierAreas.updatedAt })
+      await tx.insert(selfDossierComments).values({
+        userId: user.id, areaId: area.id, areaTitle: area.title, targetType: 'area', targetId: area.id,
+        action: 'create', actor: 'ai', comment: `Created self-dossier area “${area.title}” through MCP.`,
+      })
+      return area
+    })
   } else if (name === 'update_self_dossier_area') {
     if (!Number.isSafeInteger(args.id) || args.id < 1 || !['title', 'relationship', 'currentState', 'careNotes'].some((field) => args[field] !== undefined) || (args.title !== undefined && (typeof args.title !== 'string' || !args.title.trim() || args.title.trim().length > 120)) || (args.relationship !== undefined && (typeof args.relationship !== 'string' || args.relationship.trim().length > 6000)) || (args.currentState !== undefined && (typeof args.currentState !== 'string' || args.currentState.trim().length > 6000)) || (args.careNotes !== undefined && (typeof args.careNotes !== 'string' || args.careNotes.trim().length > 6000))) {
       return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid self-dossier area fields' } })
     }
-    const [area] = await db.update(selfDossierAreas).set({
-      ...(args.title !== undefined ? { title: args.title.trim() } : {}),
-      ...(args.relationship !== undefined ? { relationship: args.relationship.trim() } : {}),
-      ...(args.currentState !== undefined ? { currentState: args.currentState.trim() } : {}),
-      ...(args.careNotes !== undefined ? { careNotes: args.careNotes.trim() } : {}),
-      updatedAt: new Date(),
-    }).where(and(eq(selfDossierAreas.id, args.id), eq(selfDossierAreas.userId, user.id)))
-      .returning({ id: selfDossierAreas.id, title: selfDossierAreas.title, relationship: selfDossierAreas.relationship, currentState: selfDossierAreas.currentState, careNotes: selfDossierAreas.careNotes, createdAt: selfDossierAreas.createdAt, updatedAt: selfDossierAreas.updatedAt })
+    const area = await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(selfDossierAreas)
+        .where(and(eq(selfDossierAreas.id, args.id), eq(selfDossierAreas.userId, user.id))).limit(1)
+      if (!current) return undefined
+      const next = {
+        title: args.title?.trim() ?? current.title,
+        relationship: args.relationship?.trim() ?? current.relationship,
+        currentState: args.currentState?.trim() ?? current.currentState,
+        careNotes: args.careNotes?.trim() ?? current.careNotes,
+      }
+      const changes = [
+        ...(current.title !== next.title ? [`title: “${current.title}” → “${next.title}”`] : []),
+        ...(current.relationship !== next.relationship ? ['relationship updated'] : []),
+        ...(current.currentState !== next.currentState ? ['current state updated'] : []),
+        ...(current.careNotes !== next.careNotes ? ['care notes updated'] : []),
+      ]
+      if (changes.length === 0) return current
+      const [updated] = await tx.update(selfDossierAreas).set({ ...next, updatedAt: new Date() })
+        .where(and(eq(selfDossierAreas.id, current.id), eq(selfDossierAreas.userId, user.id)))
+        .returning({ id: selfDossierAreas.id, title: selfDossierAreas.title, relationship: selfDossierAreas.relationship, currentState: selfDossierAreas.currentState, careNotes: selfDossierAreas.careNotes, createdAt: selfDossierAreas.createdAt, updatedAt: selfDossierAreas.updatedAt })
+      await tx.insert(selfDossierComments).values({
+        userId: user.id, areaId: current.id, areaTitle: updated.title, targetType: 'area', targetId: current.id,
+        action: 'update', actor: 'ai', comment: `Updated self-dossier area through MCP: ${changes.join('; ')}.`,
+      })
+      return updated
+    })
     value = area ?? { error: 'Self-dossier area not found' }
   } else if (name === 'delete_self_dossier_area') {
     if (!Number.isSafeInteger(args.id) || args.id < 1) {
       return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid self-dossier area ID' } })
     }
-    const [area] = await db.delete(selfDossierAreas)
-      .where(and(eq(selfDossierAreas.id, args.id), eq(selfDossierAreas.userId, user.id)))
-      .returning({ id: selfDossierAreas.id })
-    value = area ? { deleted: true, id: area.id } : { error: 'Self-dossier area not found' }
+    const deleted = await db.transaction(async (tx) => {
+      const [area] = await tx.select().from(selfDossierAreas)
+        .where(and(eq(selfDossierAreas.id, args.id), eq(selfDossierAreas.userId, user.id))).limit(1)
+      if (!area) return undefined
+      const [history, reflections] = await Promise.all([
+        tx.select().from(selfDossierHistory).where(and(eq(selfDossierHistory.areaId, area.id), eq(selfDossierHistory.userId, user.id))),
+        tx.select().from(selfDossierReflections).where(and(eq(selfDossierReflections.areaId, area.id), eq(selfDossierReflections.userId, user.id))),
+      ])
+      const childComments = [
+        ...history.map((record) => ({
+          userId: user.id, areaId: area.id, areaTitle: area.title, targetType: 'history' as const, targetId: record.id,
+          action: 'delete' as const, actor: 'ai' as const,
+          comment: `Removed with the self-dossier area: ${record.title ? `“${record.title}”` : 'history record'} — “${record.content}”`,
+        })),
+        ...reflections.map((record) => ({
+          userId: user.id, areaId: area.id, areaTitle: area.title, targetType: 'reflection' as const, targetId: record.id,
+          action: 'delete' as const, actor: 'ai' as const,
+          comment: `Removed with the self-dossier area: ${record.actor === 'ai' ? 'AI' : 'personal'} reflection — “${record.content}”`,
+        })),
+      ]
+      if (childComments.length > 0) await tx.insert(selfDossierComments).values(childComments)
+      await tx.insert(selfDossierComments).values({
+        userId: user.id, areaId: area.id, areaTitle: area.title, targetType: 'area', targetId: area.id,
+        action: 'delete', actor: 'ai',
+        comment: `Deleted self-dossier area “${area.title}” and ${history.length} history records plus ${reflections.length} reflections through MCP.`,
+      })
+      await tx.delete(selfDossierHistory).where(and(eq(selfDossierHistory.areaId, area.id), eq(selfDossierHistory.userId, user.id)))
+      await tx.delete(selfDossierReflections).where(and(eq(selfDossierReflections.areaId, area.id), eq(selfDossierReflections.userId, user.id)))
+      await tx.delete(selfDossierAreas).where(and(eq(selfDossierAreas.id, area.id), eq(selfDossierAreas.userId, user.id)))
+      return { deleted: true, id: area.id, historyCount: history.length, reflectionCount: reflections.length }
+    })
+    value = deleted ?? { error: 'Self-dossier area not found' }
+  } else if (name === 'list_self_dossier_comments') {
+    const limit = args.limit === undefined ? 50 : args.limit
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200 || (args.areaId !== undefined && (!Number.isSafeInteger(args.areaId) || args.areaId < 1))) {
+      return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid self-dossier comment filters' } })
+    }
+    const filters = [eq(selfDossierComments.userId, user.id)]
+    if (args.areaId !== undefined) filters.push(eq(selfDossierComments.areaId, args.areaId))
+    value = await db.select().from(selfDossierComments).where(and(...filters))
+      .orderBy(desc(selfDossierComments.createdAt), desc(selfDossierComments.id)).limit(limit)
+  } else if (name === 'create_self_dossier_history') {
+    const sourceType = args.sourceType ?? 'manual'
+    const occurredAt = args.occurredAt === undefined ? null : typeof args.occurredAt === 'string' ? new Date(args.occurredAt) : null
+    if (!Number.isSafeInteger(args.areaId) || args.areaId < 1 || typeof args.content !== 'string' || !args.content.trim() || args.content.trim().length > 12000 || (args.title !== undefined && (typeof args.title !== 'string' || args.title.trim().length > 200)) || (args.occurredAt !== undefined && (!occurredAt || Number.isNaN(occurredAt.getTime()))) || !['manual', 'journal', 'ai'].includes(sourceType) || (args.sourceJournalEntryId !== undefined && (!Number.isSafeInteger(args.sourceJournalEntryId) || args.sourceJournalEntryId < 1)) || (sourceType === 'journal' && args.sourceJournalEntryId === undefined)) {
+      return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid self-dossier history fields' } })
+    }
+    let sourceJournalEntryId: number | null = null
+    if (args.sourceJournalEntryId !== undefined) {
+      const [sourceEntry] = await db.select({ id: journalEntries.id }).from(journalEntries)
+        .where(and(eq(journalEntries.id, args.sourceJournalEntryId), eq(journalEntries.userId, user.id))).limit(1)
+      if (!sourceEntry) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Source journal entry not found' } })
+      sourceJournalEntryId = sourceEntry.id
+    }
+    const record = await db.transaction(async (tx) => {
+      const [area] = await tx.select().from(selfDossierAreas)
+        .where(and(eq(selfDossierAreas.id, args.areaId), eq(selfDossierAreas.userId, user.id))).limit(1)
+      if (!area) return undefined
+      const [created] = await tx.insert(selfDossierHistory).values({
+        userId: user.id, areaId: area.id, title: args.title?.trim() || null, content: args.content.trim(), occurredAt,
+        sourceType: sourceType as DossierHistorySource, sourceJournalEntryId,
+      }).returning()
+      await tx.insert(selfDossierComments).values({
+        userId: user.id, areaId: area.id, areaTitle: area.title, targetType: 'history', targetId: created.id,
+        action: 'create', actor: 'ai',
+        comment: `Added ${sourceType} self-dossier history${created.title ? ` “${created.title}”` : ''}${occurredAt ? ` on ${occurredAt.toISOString().slice(0, 10)}` : ''}: “${created.content}”`,
+      })
+      return created
+    })
+    value = record ?? { error: 'Self-dossier area not found' }
+  } else if (name === 'delete_self_dossier_history') {
+    if (!Number.isSafeInteger(args.areaId) || args.areaId < 1 || !Number.isSafeInteger(args.recordId) || args.recordId < 1) {
+      return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid self-dossier history IDs' } })
+    }
+    const deleted = await db.transaction(async (tx) => {
+      const [[area], [record]] = await Promise.all([
+        tx.select().from(selfDossierAreas).where(and(eq(selfDossierAreas.id, args.areaId), eq(selfDossierAreas.userId, user.id))).limit(1),
+        tx.select().from(selfDossierHistory).where(and(eq(selfDossierHistory.id, args.recordId), eq(selfDossierHistory.areaId, args.areaId), eq(selfDossierHistory.userId, user.id))).limit(1),
+      ])
+      if (!area || !record) return undefined
+      await tx.delete(selfDossierHistory).where(and(eq(selfDossierHistory.id, record.id), eq(selfDossierHistory.areaId, area.id), eq(selfDossierHistory.userId, user.id)))
+      await tx.insert(selfDossierComments).values({
+        userId: user.id, areaId: area.id, areaTitle: area.title, targetType: 'history', targetId: record.id,
+        action: 'delete', actor: 'ai',
+        comment: `Removed self-dossier history record${record.title ? ` “${record.title}”` : ''}: “${record.content}”`,
+      })
+      return { deleted: true, id: record.id }
+    })
+    value = deleted ?? { error: 'Self-dossier history record not found' }
+  } else if (name === 'create_self_dossier_reflection') {
+    const actor = args.actor ?? 'ai'
+    if (!Number.isSafeInteger(args.areaId) || args.areaId < 1 || typeof args.content !== 'string' || !args.content.trim() || args.content.trim().length > 12000 || (actor !== 'me' && actor !== 'ai')) {
+      return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid self-dossier reflection fields' } })
+    }
+    const reflection = await db.transaction(async (tx) => {
+      const [area] = await tx.select().from(selfDossierAreas)
+        .where(and(eq(selfDossierAreas.id, args.areaId), eq(selfDossierAreas.userId, user.id))).limit(1)
+      if (!area) return undefined
+      const [created] = await tx.insert(selfDossierReflections).values({
+        userId: user.id, areaId: area.id, content: args.content.trim(), actor: actor as DossierReflectionActor,
+      }).returning()
+      await tx.insert(selfDossierComments).values({
+        userId: user.id, areaId: area.id, areaTitle: area.title, targetType: 'reflection', targetId: created.id,
+        action: 'create', actor: 'ai',
+        comment: `Added an ${actor === 'ai' ? 'AI' : 'personal'} self-reflection through MCP: “${created.content}”`,
+      })
+      return created
+    })
+    value = reflection ?? { error: 'Self-dossier area not found' }
+  } else if (name === 'delete_self_dossier_reflection') {
+    if (!Number.isSafeInteger(args.areaId) || args.areaId < 1 || !Number.isSafeInteger(args.reflectionId) || args.reflectionId < 1) {
+      return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid self-dossier reflection IDs' } })
+    }
+    const deleted = await db.transaction(async (tx) => {
+      const [[area], [reflection]] = await Promise.all([
+        tx.select().from(selfDossierAreas).where(and(eq(selfDossierAreas.id, args.areaId), eq(selfDossierAreas.userId, user.id))).limit(1),
+        tx.select().from(selfDossierReflections).where(and(eq(selfDossierReflections.id, args.reflectionId), eq(selfDossierReflections.areaId, args.areaId), eq(selfDossierReflections.userId, user.id))).limit(1),
+      ])
+      if (!area || !reflection) return undefined
+      await tx.delete(selfDossierReflections).where(and(eq(selfDossierReflections.id, reflection.id), eq(selfDossierReflections.areaId, area.id), eq(selfDossierReflections.userId, user.id)))
+      await tx.insert(selfDossierComments).values({
+        userId: user.id, areaId: area.id, areaTitle: area.title, targetType: 'reflection', targetId: reflection.id,
+        action: 'delete', actor: 'ai',
+        comment: `Removed ${reflection.actor === 'ai' ? 'AI' : 'personal'} self-reflection: “${reflection.content}”`,
+      })
+      return { deleted: true, id: reflection.id }
+    })
+    value = deleted ?? { error: 'Self-dossier reflection not found' }
   } else if (name === 'list_dossier_comments') {
     const limit = args.limit === undefined ? 50 : args.limit
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200 || (args.personId !== undefined && (!Number.isSafeInteger(args.personId) || args.personId < 1))) {
