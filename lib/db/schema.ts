@@ -638,6 +638,7 @@ export const dossierPeople = pgTable('dossier_people', {
   name: text('name').notNull(),
   importance: text('importance').notNull().default(''),
   relationshipLevel: text('relationship_level').notNull().default(''),
+  careNotes: text('care_notes').notNull().default(''),
   importanceScore: integer('importance_score').notNull().default(50),
   temperatureScore: integer('temperature_score').notNull().default(50),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -692,6 +693,8 @@ export const selfDossierAreas = pgTable('self_dossier_areas', {
   relationship: text('relationship').notNull().default(''),
   currentState: text('current_state').notNull().default(''),
   careNotes: text('care_notes').notNull().default(''),
+  importanceScore: integer('importance_score').notNull().default(50),
+  temperatureScore: integer('temperature_score').notNull().default(50),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
