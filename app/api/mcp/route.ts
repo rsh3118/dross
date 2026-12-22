@@ -91,7 +91,7 @@ const experienceRecordSchema = {
   },
 }
 
-const journalTimeEventSchema = z.object({
+const journalTimeEventFields = z.object({
   kind: z.enum(['activity', 'interaction']),
   title: z.string().trim().min(1).max(200),
   people: z.array(z.string().trim().min(1).max(200)).max(50),
@@ -101,11 +101,14 @@ const journalTimeEventSchema = z.object({
   followUpActions: z.array(z.string().trim().min(1).max(500)).max(100),
   startAt: z.iso.datetime({ offset: true }),
   endAt: z.iso.datetime({ offset: true }),
-}).refine((event) => new Date(event.endAt) > new Date(event.startAt), {
-  message: 'End time must be after start time.',
 })
 
-const journalTimeEventPatchSchema = journalTimeEventSchema.partial()
+const journalTimeEventSchema = journalTimeEventFields.refine(
+  (event) => new Date(event.endAt) > new Date(event.startAt),
+  { message: 'End time must be after start time.' },
+)
+
+const journalTimeEventPatchSchema = journalTimeEventFields.partial()
   .refine((event) => Object.keys(event).length > 0, { message: 'At least one timeblock field is required.' })
 
 const tools = [
