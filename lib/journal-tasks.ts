@@ -60,6 +60,7 @@ export async function createJournalTask(userId: string, raw: { entryId: number; 
     if (data.day < startDay || data.day > endDay) throw new Error('Choose a day within the journal entry range.')
     const createdAt = new Date(`${data.day}T12:00:00.000Z`)
     const [task] = await tx.insert(tasks).values({ userId, title: data.title, status: data.list === 'done' ? 'done' : 'not_started', createdAt, updatedAt: createdAt, dueAt: data.list === 'overdue' ? createdAt : null }).returning()
+    await tx.insert(taskStatusHistory).values({ userId, taskId: task.id, status: task.status, occurredAt: createdAt })
     const taskLists = await calculateJournalTaskLists(userId, startDay, endDay, tx)
     await tx.update(journalEntries).set({ taskLists }).where(and(eq(journalEntries.id, entry.id), eq(journalEntries.userId, userId), isNull(journalEntries.archivedAt)))
     return { task, taskLists }

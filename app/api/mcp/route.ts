@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, ilike, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, ilike, isNull, lt, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { generateText, Output } from 'ai'
-import { db } from '@/lib/db'
+import { db, ensureJournalTimeEventsTable } from '@/lib/db'
 import {
   agentRuns,
   amazonImportJobs,
@@ -18,6 +18,7 @@ import {
   gmailConnections,
   interests,
   journalEntries,
+  journalTimeEvents,
   mountains,
   notifications,
   newsletters,
@@ -90,6 +91,23 @@ const experienceRecordSchema = {
   },
 }
 
+const journalTimeEventSchema = z.object({
+  kind: z.enum(['activity', 'interaction']),
+  title: z.string().trim().min(1).max(200),
+  people: z.array(z.string().trim().min(1).max(200)).max(50),
+  notes: z.string().max(8000),
+  feeling: z.string().max(4000),
+  learning: z.string().max(8000),
+  followUpActions: z.array(z.string().trim().min(1).max(500)).max(100),
+  startAt: z.iso.datetime({ offset: true }),
+  endAt: z.iso.datetime({ offset: true }),
+}).refine((event) => new Date(event.endAt) > new Date(event.startAt), {
+  message: 'End time must be after start time.',
+})
+
+const journalTimeEventPatchSchema = journalTimeEventSchema.partial()
+  .refine((event) => Object.keys(event).length > 0, { message: 'At least one timeblock field is required.' })
+
 const tools = [
   { name: 'get_database_schema', description: 'List the Dross application data tables available for safe MCP operations.', inputSchema: { type: 'object', properties: {} } },
   { name: 'list_tasks', description: 'List tasks belonging to the authenticated Dross user.', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 500 }, includeArchived: { type: 'boolean' } } } },
@@ -109,6 +127,10 @@ const tools = [
   { name: 'list_wiki_pages', description: 'List active wiki pages, including their content, belonging to the authenticated Dross user.', inputSchema: { type: 'object', properties: {} } },
   { name: 'get_wiki_page', description: 'Read one active wiki page by ID or slug for the authenticated Dross user.', inputSchema: { type: 'object', properties: { id: { type: 'integer', minimum: 1 }, slug: { type: 'string', minLength: 1, maxLength: 200 } }, anyOf: [{ required: ['id'] }, { required: ['slug'] }] } },
   { name: 'list_journal_entries', description: 'Read active journal entries belonging to the authenticated Dross user. Daily entry bodies include canonical experiences and any preserved legacy interactions/timeSpent fields.', inputSchema: { type: 'object', properties: { type: { type: 'string', enum: ['daily', 'relationship'] }, limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
+  { name: 'list_journal_timeblocks', description: 'List Journal v2 timeblocks overlapping a required time range, including their full details (people, notes, feeling, learning, follow-up actions, and start/end times).', inputSchema: { type: 'object', required: ['startAt', 'endAt'], properties: { startAt: { type: 'string', format: 'date-time' }, endAt: { type: 'string', format: 'date-time' }, limit: { type: 'integer', minimum: 1, maximum: 500 } } } },
+  { name: 'create_journal_timeblock', description: 'Create a Journal v2 timeblock with all event details.', inputSchema: { type: 'object', required: ['kind', 'title', 'people', 'notes', 'feeling', 'learning', 'followUpActions', 'startAt', 'endAt'], properties: { kind: { type: 'string', enum: ['activity', 'interaction'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, people: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 200 } }, notes: { type: 'string', maxLength: 8000 }, feeling: { type: 'string', maxLength: 4000 }, learning: { type: 'string', maxLength: 8000 }, followUpActions: { type: 'array', maxItems: 100, items: { type: 'string', minLength: 1, maxLength: 500 } }, startAt: { type: 'string', format: 'date-time' }, endAt: { type: 'string', format: 'date-time' } } } },
+  { name: 'update_journal_timeblock', description: 'Update any details or time range on a Journal v2 timeblock.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 }, kind: { type: 'string', enum: ['activity', 'interaction'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, people: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 200 } }, notes: { type: 'string', maxLength: 8000 }, feeling: { type: 'string', maxLength: 4000 }, learning: { type: 'string', maxLength: 8000 }, followUpActions: { type: 'array', maxItems: 100, items: { type: 'string', minLength: 1, maxLength: 500 } }, startAt: { type: 'string', format: 'date-time' }, endAt: { type: 'string', format: 'date-time' } }, anyOf: [{ required: ['kind'] }, { required: ['title'] }, { required: ['people'] }, { required: ['notes'] }, { required: ['feeling'] }, { required: ['learning'] }, { required: ['followUpActions'] }, { required: ['startAt'] }, { required: ['endAt'] }] } },
+  { name: 'delete_journal_timeblock', description: 'Delete a Journal v2 timeblock by ID.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } },
   { name: 'list_journal_tasks', description: 'List tasks added, completed, or known to be overdue for a journal entry. Dates use UTC; historical status may be incomplete.', inputSchema: { type: 'object', required: ['entryId'], properties: { entryId: { type: 'integer', minimum: 1 } } } },
   { name: 'create_journal_task', description: 'Backfill a task added, completed, or due and still open on a day in a journal entry.', inputSchema: { type: 'object', required: ['entryId', 'title', 'day', 'list'], properties: { entryId: { type: 'integer', minimum: 1 }, title: { type: 'string', minLength: 1, maxLength: 200 }, day: { type: 'string', format: 'date' }, list: { type: 'string', enum: ['added', 'done', 'overdue'] } } } },
   { name: 'create_journal_entry', description: 'Create a journal entry for the authenticated Dross user. Daily entries include Boojiboo reflections and activity experiences; relationship entries remain supported for legacy records.', inputSchema: { type: 'object', required: ['type'], properties: { type: { type: 'string', enum: ['daily', 'relationship'] }, title: { type: 'string', maxLength: 200 }, summary: { type: 'string', maxLength: 4000 }, body: { type: 'object', properties: { positiveFeelings: { type: 'array', maxItems: 200, items: { type: 'object', required: ['feeling', 'when', 'why'], properties: { feeling: { type: 'string', maxLength: 500 }, when: { type: 'string', maxLength: 500 }, why: { type: 'string', maxLength: 500 } } } }, negativeFeelings: { type: 'array', maxItems: 200, items: { type: 'object', required: ['feeling', 'when', 'why'], properties: { feeling: { type: 'string', maxLength: 500 }, when: { type: 'string', maxLength: 500 }, why: { type: 'string', maxLength: 500 } } } }, reflectionsAboutMyself: { type: 'array', items: { type: 'string', maxLength: 500 } }, reflectionsAboutMyWorld: { type: 'array', items: { type: 'string', maxLength: 500 } }, learnedAboutMyself: { type: 'array', items: { type: 'string', maxLength: 500 } }, learnedAboutWorld: { type: 'array', items: { type: 'string', maxLength: 500 } }, anxiousAbout: { type: 'array', items: { type: 'string', maxLength: 500 } }, excitedAbout: { type: 'array', items: { type: 'string', maxLength: 500 } }, feelings: { type: 'array', items: { type: 'string' } }, wentWell: { type: 'array', items: { type: 'string' } }, wentPoorly: { type: 'array', items: { type: 'string' } }, lessonsShort: { type: 'array', items: { type: 'string' } }, lessonsMedium: { type: 'array', items: { type: 'string' } }, lessonsLong: { type: 'array', items: { type: 'string' } }, interactions: { type: 'array', maxItems: 200, items: interactionRecordSchema }, timeSpent: { type: 'array', maxItems: 200, items: timeSpentRecordSchema }, experiences: { type: 'array', maxItems: 200, items: experienceRecordSchema }, challengeOpportunities: { type: 'array', maxItems: 200, items: { type: 'object', required: ['challenge', 'opportunity'], properties: { challenge: { type: 'string', maxLength: 500 }, opportunity: { type: 'string', maxLength: 500 } } } }, wentBad: { type: 'array', items: { type: 'string' } }, canAccept: { type: 'array', items: { type: 'string' } }, cannotAccept: { type: 'array', items: { type: 'string' } }, canImprove: { type: 'array', items: { type: 'string' } }, didWell: { type: 'array', items: { type: 'string' } }, learned: { type: 'array', items: { type: 'string' } }, appreciations: { type: 'array', maxItems: 200, items: { type: 'string', maxLength: 500 } }, details: { type: 'string' } } }, entryDate: { type: 'string', description: 'Start day (YYYY-MM-DD) or ISO date-time; interpreted as a UTC day.' }, entryEndDate: { type: ['string', 'null'], format: 'date', description: 'Inclusive final day (YYYY-MM-DD); null for a single-day entry.' } } } },
@@ -338,7 +360,7 @@ export async function POST(request: Request) {
 
   const name = body.params?.name
   const args = body.params?.arguments ?? {}
-  const requiredScope = name === 'get_database_schema' ? 'mcp:schema' : ['list_tasks', 'list_task_comments', 'list_wiki_pages', 'get_wiki_page', 'list_journal_entries', 'list_journal_tasks', 'list_dossier_people', 'get_dossier_person', 'list_dossier_comments', 'list_structure', 'get_planning_associations', 'list_structure_comments', 'list_interests', 'list_notifications', 'list_agent_runs', 'list_captured_tasks', 'list_proposals', 'list_newsletters', 'list_purchases', 'get_app_preferences', 'list_recordings', 'list_task_subtasks', 'list_wiki_revisions', 'search_dross', 'get_agent_run'].includes(name) ? 'mcp:read' : ['import_amazon_purchases', 'update_app_preferences', 'resolve_captured_task', 'resolve_all_captured_tasks', 'resolve_proposal', 'mark_all_notifications_read', 'run_agent', 'archive_wiki_page', 'restore_wiki_revision', 'set_task_status', 'archive_task', 'delete_task', 'research_task', 'create_task_subtask', 'update_task_subtask', 'complete_task_subtask', 'delete_task_subtask', 'create_task', 'update_task', 'add_task_comment', 'create_wiki_page', 'update_wiki_page', 'create_journal_entry', 'update_journal_entry', 'analyze_journal_event_temperature', 'archive_journal_entry', 'create_journal_task', 'create_dossier_person', 'update_dossier_person', 'delete_dossier_person', 'create_dossier_history', 'delete_dossier_history', 'create_dossier_reflection', 'delete_dossier_reflection', 'create_mountain', 'update_mountain', 'update_structure_details', 'add_structure_comment', 'set_planning_associations', 'archive_mountain', 'create_boulder', 'update_boulder', 'archive_boulder', 'add_interest', 'remove_interest', 'mark_notification_read'].includes(name) ? 'mcp:write' : null
+  const requiredScope = name === 'get_database_schema' ? 'mcp:schema' : ['list_tasks', 'list_task_comments', 'list_wiki_pages', 'get_wiki_page', 'list_journal_entries', 'list_journal_tasks', 'list_journal_timeblocks', 'list_dossier_people', 'get_dossier_person', 'list_dossier_comments', 'list_structure', 'get_planning_associations', 'list_structure_comments', 'list_interests', 'list_notifications', 'list_agent_runs', 'list_captured_tasks', 'list_proposals', 'list_newsletters', 'list_purchases', 'get_app_preferences', 'list_recordings', 'list_task_subtasks', 'list_wiki_revisions', 'search_dross', 'get_agent_run'].includes(name) ? 'mcp:read' : ['import_amazon_purchases', 'update_app_preferences', 'resolve_captured_task', 'resolve_all_captured_tasks', 'resolve_proposal', 'mark_all_notifications_read', 'run_agent', 'archive_wiki_page', 'restore_wiki_revision', 'set_task_status', 'archive_task', 'delete_task', 'research_task', 'create_task_subtask', 'update_task_subtask', 'complete_task_subtask', 'delete_task_subtask', 'create_task', 'update_task', 'add_task_comment', 'create_wiki_page', 'update_wiki_page', 'create_journal_entry', 'update_journal_entry', 'create_journal_timeblock', 'update_journal_timeblock', 'delete_journal_timeblock', 'analyze_journal_event_temperature', 'archive_journal_entry', 'create_journal_task', 'create_dossier_person', 'update_dossier_person', 'delete_dossier_person', 'create_dossier_history', 'delete_dossier_history', 'create_dossier_reflection', 'delete_dossier_reflection', 'create_mountain', 'update_mountain', 'update_structure_details', 'add_structure_comment', 'set_planning_associations', 'archive_mountain', 'create_boulder', 'update_boulder', 'archive_boulder', 'add_interest', 'remove_interest', 'mark_notification_read'].includes(name) ? 'mcp:write' : null
   if (!requiredScope) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Unknown tool' } })
 
   let user: { id: string }
@@ -531,6 +553,68 @@ export async function POST(request: Request) {
       }
       throw error
     }
+  } else if (name === 'list_journal_timeblocks') {
+    const parsed = z.object({
+      startAt: z.iso.datetime({ offset: true }),
+      endAt: z.iso.datetime({ offset: true }),
+      limit: z.number().int().min(1).max(500).optional(),
+    }).safeParse(args)
+    if (!parsed.success || new Date(parsed.data.endAt) <= new Date(parsed.data.startAt)) {
+      return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Provide a valid increasing time range and a limit up to 500.' } })
+    }
+    await ensureJournalTimeEventsTable()
+    value = await db.select().from(journalTimeEvents).where(and(
+      eq(journalTimeEvents.userId, user.id),
+      lt(journalTimeEvents.startAt, new Date(parsed.data.endAt)),
+      gt(journalTimeEvents.endAt, new Date(parsed.data.startAt)),
+    )).orderBy(asc(journalTimeEvents.startAt)).limit(parsed.data.limit ?? 200)
+  } else if (name === 'create_journal_timeblock') {
+    const parsed = journalTimeEventSchema.safeParse(args)
+    if (!parsed.success) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid journal timeblock fields; endAt must be after startAt.' } })
+    await ensureJournalTimeEventsTable()
+    const [event] = await db.insert(journalTimeEvents).values({
+      userId: user.id,
+      ...parsed.data,
+      startAt: new Date(parsed.data.startAt),
+      endAt: new Date(parsed.data.endAt),
+    }).returning()
+    value = event
+  } else if (name === 'update_journal_timeblock') {
+    const parsed = z.object({ id: z.number().int().positive() }).and(journalTimeEventPatchSchema).safeParse(args)
+    if (!parsed.success) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Provide a valid timeblock ID and at least one valid field.' } })
+    await ensureJournalTimeEventsTable()
+    const [current] = await db.select().from(journalTimeEvents).where(and(
+      eq(journalTimeEvents.id, parsed.data.id),
+      eq(journalTimeEvents.userId, user.id),
+    )).limit(1)
+    if (!current) value = { error: 'Timeblock not found' }
+    else {
+      const startAt = parsed.data.startAt ? new Date(parsed.data.startAt) : current.startAt
+      const endAt = parsed.data.endAt ? new Date(parsed.data.endAt) : current.endAt
+      if (endAt <= startAt) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'End time must be after start time.' } })
+      const [event] = await db.update(journalTimeEvents).set({
+        ...(parsed.data.kind !== undefined ? { kind: parsed.data.kind } : {}),
+        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+        ...(parsed.data.people !== undefined ? { people: parsed.data.people } : {}),
+        ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
+        ...(parsed.data.feeling !== undefined ? { feeling: parsed.data.feeling } : {}),
+        ...(parsed.data.learning !== undefined ? { learning: parsed.data.learning } : {}),
+        ...(parsed.data.followUpActions !== undefined ? { followUpActions: parsed.data.followUpActions } : {}),
+        ...(parsed.data.startAt !== undefined ? { startAt } : {}),
+        ...(parsed.data.endAt !== undefined ? { endAt } : {}),
+        updatedAt: new Date(),
+      }).where(and(eq(journalTimeEvents.id, parsed.data.id), eq(journalTimeEvents.userId, user.id))).returning()
+      value = event ?? { error: 'Timeblock not found' }
+    }
+  } else if (name === 'delete_journal_timeblock') {
+    const parsed = z.object({ id: z.number().int().positive() }).safeParse(args)
+    if (!parsed.success) return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid timeblock ID' } })
+    await ensureJournalTimeEventsTable()
+    const [event] = await db.delete(journalTimeEvents).where(and(
+      eq(journalTimeEvents.id, parsed.data.id),
+      eq(journalTimeEvents.userId, user.id),
+    )).returning({ id: journalTimeEvents.id })
+    value = event ? { deleted: true, id: event.id } : { error: 'Timeblock not found' }
   } else if (name === 'list_journal_entries') {
     const limit = args.limit === undefined ? 30 : args.limit
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || (args.type !== undefined && args.type !== 'daily' && args.type !== 'relationship')) {

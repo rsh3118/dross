@@ -18,7 +18,7 @@ export async function previewJournalTasks(startDate: string, endDate: string) {
   return calculateJournalTaskLists(userId, start, end)
 }
 
-export async function refreshJournalTasks(entryId: number, list: JournalTaskListName) {
+export async function refreshJournalTasks(entryId: number, list?: JournalTaskListName) {
   const taskLists = await refreshJournalTaskLists(await getUserId(), entryId, list)
   revalidatePath('/journal')
   return taskLists
