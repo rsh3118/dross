@@ -1,14 +1,15 @@
 'use client'
 
-import { useState, useTransition } from 'react'
-import { ChevronDown, RefreshCw } from 'lucide-react'
+import { useEffect, useState, useTransition } from 'react'
+import { ChevronDown, PanelRightOpen, RefreshCw } from 'lucide-react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
 import { addJournalTask, listJournalTasks, previewJournalTasks, refreshJournalTasks } from '@/app/actions/journal-tasks'
-import { listTasks } from '@/app/actions/tasks'
+import { listTasks, setTaskStatus, updateTask } from '@/app/actions/tasks'
 import type { JournalEntry, JournalTaskListName, JournalTaskLists } from '@/lib/db/schema'
 import { TaskSheet } from '@/components/tasks/task-sheet'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 
 function BackfillTask({ entryId, start, end, list, update }: { entryId: number; start: string; end: string; list: JournalTaskListName; update: (lists: JournalTaskLists) => Promise<unknown> }) {
@@ -48,7 +49,70 @@ function BackfillTask({ entryId, start, end, list, update }: { entryId: number; 
   )
 }
 
-function TaskSection({ entryId, start, end, label, list, surface, data, update, onOpenTask, live }: { entryId?: number; start: string; end: string; label: string; list: JournalTaskListName; surface: string; data: JournalTaskLists | null; update: (lists: JournalTaskLists) => Promise<unknown>; onOpenTask: (id: number) => void; live: boolean }) {
+function JournalTaskRow({ task, onOpenTask, onChanged }: { task: JournalTaskLists['added'][number]; onOpenTask: (id: number) => void; onChanged: () => Promise<unknown> }) {
+  const [title, setTitle] = useState(task.title)
+  const [pending, startTransition] = useTransition()
+
+  useEffect(() => setTitle(task.title), [task.title])
+
+  function saveTitle() {
+    const next = title.trim()
+    if (!next || next === task.title) {
+      setTitle(task.title)
+      return
+    }
+    startTransition(async () => {
+      try {
+        await updateTask(task.id, { title: next })
+        await onChanged()
+        toast.success('Task updated')
+      } catch (err) {
+        setTitle(task.title)
+        toast.error(err instanceof Error ? err.message : 'Could not update task')
+      }
+    })
+  }
+
+  function toggleDone(checked: boolean) {
+    startTransition(async () => {
+      try {
+        await setTaskStatus(task.id, checked ? 'done' : 'not_started')
+        await onChanged()
+        toast.success(checked ? 'Task marked done' : 'Task marked not done')
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Could not update task status')
+      }
+    })
+  }
+
+  return (
+    <li className="flex items-center gap-2 rounded-md border border-primary/20 bg-journal-7 px-2.5 py-2">
+      <Checkbox checked={task.status === 'done'} disabled={pending} aria-label={task.status === 'done' ? `Mark ${task.title} not done` : `Mark ${task.title} done`} onCheckedChange={(value) => toggleDone(value === true)} />
+      <Input
+        value={title}
+        maxLength={200}
+        disabled={pending}
+        aria-label={`Edit task: ${task.title}`}
+        onChange={(event) => setTitle(event.target.value)}
+        onBlur={saveTitle}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return
+          if (event.key === 'Enter') event.currentTarget.blur()
+          if (event.key === 'Escape') {
+            setTitle(task.title)
+            event.currentTarget.blur()
+          }
+        }}
+        className="h-8 min-w-0 flex-1 border-transparent bg-transparent px-1 text-sm shadow-none hover:border-input focus-visible:border-input"
+      />
+      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Open full editor for ${task.title}`} onClick={() => onOpenTask(task.id)}>
+        <PanelRightOpen data-icon="inline-start" />
+      </Button>
+    </li>
+  )
+}
+
+function TaskSection({ entryId, start, end, label, list, surface, data, update, onOpenTask, onTaskChanged, live }: { entryId?: number; start: string; end: string; label: string; list: JournalTaskListName; surface: string; data: JournalTaskLists | null; update: (lists: JournalTaskLists) => Promise<unknown>; onOpenTask: (id: number) => void; onTaskChanged: () => Promise<unknown>; live: boolean }) {
   const [open, setOpen] = useState(live)
   const [pending, startTransition] = useTransition()
   const items = data?.[list]
@@ -82,12 +146,7 @@ function TaskSection({ entryId, start, end, label, list, surface, data, update, 
         {!items ? <p className="text-sm text-muted-foreground">Refresh to save tasks for this existing entry.</p> : items.length ? (
           <ul className="flex flex-col gap-1.5">
             {items.map((task) => (
-              <li key={task.id}>
-                <button type="button" onClick={() => onOpenTask(task.id)} className="flex w-full items-start gap-2.5 rounded-md border border-primary/20 bg-journal-7 px-3 py-2 text-left text-sm hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/50" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 break-words leading-relaxed">{task.title}</span>
-                </button>
-              </li>
+              <JournalTaskRow key={task.id} task={task} onOpenTask={onOpenTask} onChanged={onTaskChanged} />
             ))}
           </ul>
         ) : <p className="text-sm text-muted-foreground">No tasks recorded.</p>}
@@ -103,7 +162,7 @@ export function JournalTasks({ entry, dateSelection }: { entry?: JournalEntry; d
   const end = dateSelection?.end ?? entry?.entryEndDate ?? start
   const validDates = Boolean(start && end && end >= start)
   const { data: savedData, error: savedError, mutate } = useSWR(entry ? ['journal-tasks', entry.id] : null, () => listJournalTasks(entry!.id), { fallbackData: entry?.taskLists })
-  const { data: dateData, error: dateError } = useSWR(
+  const { data: dateData, error: dateError, mutate: mutateDate } = useSWR(
     live && validDates ? ['journal-tasks-preview', start, end] : null,
     ([, firstDay, lastDay]: [string, string, string]) => previewJournalTasks(firstDay, lastDay),
     { revalidateOnFocus: false },
@@ -118,6 +177,17 @@ export function JournalTasks({ entry, dateSelection }: { entry?: JournalEntry; d
   )
   const update = (lists: JournalTaskLists) => mutate(lists, { revalidate: false })
 
+  async function refreshCurrentTasks() {
+    if (live) {
+      await mutateDate()
+      return
+    }
+    if (entry) {
+      const lists = await refreshJournalTasks(entry.id)
+      await mutate(lists, { revalidate: false })
+    }
+  }
+
   return (
     <section aria-labelledby={`journal-tasks-${entry?.id ?? 'new'}`} className="flex flex-col gap-5 rounded-md border border-primary/15 bg-journal-2 p-4 md:p-5">
       <div className="flex flex-col gap-1">
@@ -131,7 +201,7 @@ export function JournalTasks({ entry, dateSelection }: { entry?: JournalEntry; d
             ['Added', 'added', 'bg-journal-4'],
             ['Overdue', 'overdue', 'bg-journal-5'],
           ] as const).map(([label, list, surface]) => (
-            <TaskSection key={`${list}-${live ? 'date' : 'entry'}`} entryId={entry?.id} start={start} end={end} label={label} list={list} surface={surface} data={data} update={update} live={live} onOpenTask={(id) => {
+            <TaskSection key={`${list}-${live ? 'date' : 'entry'}`} entryId={entry?.id} start={start} end={end} label={label} list={list} surface={surface} data={data} update={update} live={live} onTaskChanged={refreshCurrentTasks} onOpenTask={(id) => {
               if (id === selectedTaskId) void mutateTask()
               else setSelectedTaskId(id)
             }} />

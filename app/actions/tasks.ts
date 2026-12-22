@@ -11,6 +11,7 @@ import {
   taskBoulders,
   taskMountains,
   taskComments,
+  taskStatusHistory,
   taskSubtasks,
   tasks,
   type Recurrence,
@@ -138,6 +139,10 @@ export async function updateTask(id: number, raw: Partial<TaskInput>) {
   const userId = await getUserId()
   const data = taskInput.partial().parse(raw)
   await validateTaskLinks(userId, data)
+  const [previous] = data.status === undefined ? [] : await db
+    .select({ status: tasks.status })
+    .from(tasks)
+    .where(and(eq(tasks.id, id), eq(tasks.userId, userId)))
   // If recurrence changes, re-anchor the bounded counters / period key.
   const recurrencePatch: Record<string, unknown> = {}
   if (data.recurrence !== undefined) {
@@ -180,6 +185,9 @@ export async function updateTask(id: number, raw: Partial<TaskInput>) {
     })
     .where(and(eq(tasks.id, id), eq(tasks.userId, userId)))
     .returning()
+  if (row && previous && previous.status !== row.status) {
+    await db.insert(taskStatusHistory).values({ userId, taskId: row.id, status: row.status, occurredAt: new Date() })
+  }
   if (row && (data.boulderId !== undefined || data.mountainId !== undefined)) await setPlanningAssociations(userId, { type: 'task', id, ...(data.boulderId !== undefined && { boulderIds: data.boulderId ? [data.boulderId] : [] }), ...(data.mountainId !== undefined && { mountainIds: data.mountainId ? [data.mountainId] : [] }) })
   revalidateTaskViews()
   return row
@@ -214,6 +222,9 @@ export async function setTaskStatus(id: number, status: TaskStatus) {
     .set(patch)
     .where(and(eq(tasks.id, id), eq(tasks.userId, userId)))
     .returning()
+  if (row && task.status !== row.status) {
+    await db.insert(taskStatusHistory).values({ userId, taskId: row.id, status: row.status, occurredAt: new Date() })
+  }
   revalidateTaskViews()
   return row
 }
