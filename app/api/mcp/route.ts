@@ -130,7 +130,7 @@ const tools = [
   { name: 'list_wiki_pages', description: 'List active wiki pages, including their content, belonging to the authenticated Dross user.', inputSchema: { type: 'object', properties: {} } },
   { name: 'get_wiki_page', description: 'Read one active wiki page by ID or slug for the authenticated Dross user.', inputSchema: { type: 'object', properties: { id: { type: 'integer', minimum: 1 }, slug: { type: 'string', minLength: 1, maxLength: 200 } }, anyOf: [{ required: ['id'] }, { required: ['slug'] }] } },
   { name: 'list_journal_entries', description: 'Read active journal entries belonging to the authenticated Dross user. Daily entry bodies include canonical experiences and any preserved legacy interactions/timeSpent fields.', inputSchema: { type: 'object', properties: { type: { type: 'string', enum: ['daily', 'relationship'] }, limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
-  { name: 'list_journal_timeblocks', description: 'List Journal v2 timeblocks overlapping a required time range, including their full details (people, notes, feeling, learning, follow-up actions, and start/end times).', inputSchema: { type: 'object', required: ['startAt', 'endAt'], properties: { startAt: { type: 'string', format: 'date-time' }, endAt: { type: 'string', format: 'date-time' }, limit: { type: 'integer', minimum: 1, maximum: 500 } } } },
+  { name: 'list_journal_timeblocks', description: 'List Journal v2 timeblocks, optionally filtered to a time range. If omitted, returns slots from the last 30 days through the next 365 days. Includes people, notes, feeling, learning, follow-up actions, and start/end times.', inputSchema: { type: 'object', properties: { startAt: { type: 'string', format: 'date-time' }, endAt: { type: 'string', format: 'date-time' }, limit: { type: 'integer', minimum: 1, maximum: 500 } } } },
   { name: 'create_journal_timeblock', description: 'Create a Journal v2 timeblock with all event details.', inputSchema: { type: 'object', required: ['kind', 'title', 'people', 'notes', 'feeling', 'learning', 'followUpActions', 'startAt', 'endAt'], properties: { kind: { type: 'string', enum: ['activity', 'interaction'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, people: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 200 } }, notes: { type: 'string', maxLength: 8000 }, feeling: { type: 'string', maxLength: 4000 }, learning: { type: 'string', maxLength: 8000 }, followUpActions: { type: 'array', maxItems: 100, items: { type: 'string', minLength: 1, maxLength: 500 } }, startAt: { type: 'string', format: 'date-time' }, endAt: { type: 'string', format: 'date-time' } } } },
   { name: 'update_journal_timeblock', description: 'Update any details or time range on a Journal v2 timeblock.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 }, kind: { type: 'string', enum: ['activity', 'interaction'] }, title: { type: 'string', minLength: 1, maxLength: 200 }, people: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 200 } }, notes: { type: 'string', maxLength: 8000 }, feeling: { type: 'string', maxLength: 4000 }, learning: { type: 'string', maxLength: 8000 }, followUpActions: { type: 'array', maxItems: 100, items: { type: 'string', minLength: 1, maxLength: 500 } }, startAt: { type: 'string', format: 'date-time' }, endAt: { type: 'string', format: 'date-time' } }, anyOf: [{ required: ['kind'] }, { required: ['title'] }, { required: ['people'] }, { required: ['notes'] }, { required: ['feeling'] }, { required: ['learning'] }, { required: ['followUpActions'] }, { required: ['startAt'] }, { required: ['endAt'] }] } },
   { name: 'delete_journal_timeblock', description: 'Delete a Journal v2 timeblock by ID.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } },
@@ -558,18 +558,26 @@ export async function POST(request: Request) {
     }
   } else if (name === 'list_journal_timeblocks') {
     const parsed = z.object({
-      startAt: z.iso.datetime({ offset: true }),
-      endAt: z.iso.datetime({ offset: true }),
+      startAt: z.iso.datetime({ offset: true }).optional(),
+      endAt: z.iso.datetime({ offset: true }).optional(),
       limit: z.number().int().min(1).max(500).optional(),
     }).safeParse(args)
-    if (!parsed.success || new Date(parsed.data.endAt) <= new Date(parsed.data.startAt)) {
-      return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Provide a valid increasing time range and a limit up to 500.' } })
+    const hasStart = parsed.success && parsed.data.startAt !== undefined
+    const hasEnd = parsed.success && parsed.data.endAt !== undefined
+    if (!parsed.success || hasStart !== hasEnd) {
+      return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Provide both startAt and endAt, or omit both; limit must be between 1 and 500.' } })
+    }
+    const now = Date.now()
+    const startAt = hasStart ? new Date(parsed.data.startAt!) : new Date(now - 30 * 24 * 60 * 60 * 1000)
+    const endAt = hasEnd ? new Date(parsed.data.endAt!) : new Date(now + 365 * 24 * 60 * 60 * 1000)
+    if (endAt <= startAt) {
+      return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'endAt must be after startAt.' } })
     }
     await ensureJournalTimeEventsTable()
     value = await db.select().from(journalTimeEvents).where(and(
       eq(journalTimeEvents.userId, user.id),
-      lt(journalTimeEvents.startAt, new Date(parsed.data.endAt)),
-      gt(journalTimeEvents.endAt, new Date(parsed.data.startAt)),
+      lt(journalTimeEvents.startAt, endAt),
+      gt(journalTimeEvents.endAt, startAt),
     )).orderBy(asc(journalTimeEvents.startAt)).limit(parsed.data.limit ?? 200)
   } else if (name === 'create_journal_timeblock') {
     const parsed = journalTimeEventSchema.safeParse(args)
