@@ -149,16 +149,16 @@ const tools = [
   { name: 'list_dossier_comments', description: 'List timestamped, attributable change comments across the authenticated user’s Dosier.', inputSchema: { type: 'object', properties: { personId: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1, maximum: 200 } } } },
   { name: 'list_dossier_people', description: 'List people in the authenticated user’s Dosier, including importance and temperature scores (ranked by importance, then temperature).', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
   { name: 'get_dossier_person', description: 'Read one person’s Dosier, including relationship blurbs, history records, attributed reflections, and timestamped change comments.', inputSchema: { type: 'object', required: ['personId'], properties: { personId: { type: 'integer', minimum: 1 } } } },
-  { name: 'create_dossier_person', description: 'Add a person to Dosier with optional relationship blurbs and scores from 0 to 100.', inputSchema: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 160 }, importance: { type: 'string', maxLength: 500 }, relationshipLevel: { type: 'string', maxLength: 500 }, importanceScore: { type: 'integer', minimum: 0, maximum: 100 }, temperatureScore: { type: 'integer', minimum: 0, maximum: 100 } } } },
-  { name: 'update_dossier_person', description: 'Update a person’s name, relationship blurbs, importance score, or temperature score. Scores must be integers from 0 to 100.', inputSchema: { type: 'object', required: ['personId'], properties: { personId: { type: 'integer', minimum: 1 }, name: { type: 'string', minLength: 1, maxLength: 160 }, importance: { type: 'string', maxLength: 500 }, relationshipLevel: { type: 'string', maxLength: 500 }, importanceScore: { type: 'integer', minimum: 0, maximum: 100 }, temperatureScore: { type: 'integer', minimum: 0, maximum: 100 } }, anyOf: [{ required: ['name'] }, { required: ['importance'] }, { required: ['relationshipLevel'] }, { required: ['importanceScore'] }, { required: ['temperatureScore'] }] } },
+  { name: 'create_dossier_person', description: 'Add a person to Dosier with relationship details, care notes, and scores from 0 to 100.', inputSchema: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 160 }, importance: { type: 'string', maxLength: 500 }, relationshipLevel: { type: 'string', maxLength: 500 }, careNotes: { type: 'string', maxLength: 6000 }, importanceScore: { type: 'integer', minimum: 0, maximum: 100 }, temperatureScore: { type: 'integer', minimum: 0, maximum: 100 } } } },
+  { name: 'update_dossier_person', description: 'Update a person’s name, relationship blurbs, care notes, importance score, or temperature score. Scores must be integers from 0 to 100.', inputSchema: { type: 'object', required: ['personId'], properties: { personId: { type: 'integer', minimum: 1 }, name: { type: 'string', minLength: 1, maxLength: 160 }, importance: { type: 'string', maxLength: 500 }, relationshipLevel: { type: 'string', maxLength: 500 }, careNotes: { type: 'string', maxLength: 6000 }, importanceScore: { type: 'integer', minimum: 0, maximum: 100 }, temperatureScore: { type: 'integer', minimum: 0, maximum: 100 } }, anyOf: [{ required: ['name'] }, { required: ['importance'] }, { required: ['relationshipLevel'] }, { required: ['careNotes'] }, { required: ['importanceScore'] }, { required: ['temperatureScore'] }] } },
   { name: 'create_dossier_history', description: 'Add a dated history record. Records may be manual, journal-derived, or AI-authored; when sourceJournalEntryId is supplied it must refer to the authenticated user’s journal.', inputSchema: { type: 'object', required: ['personId', 'content'], properties: { personId: { type: 'integer', minimum: 1 }, title: { type: 'string', maxLength: 200 }, content: { type: 'string', minLength: 1, maxLength: 12000 }, occurredAt: { type: 'string', format: 'date-time' }, sourceType: { type: 'string', enum: ['manual', 'journal', 'ai'] }, sourceJournalEntryId: { type: 'integer', minimum: 1 } } } },
   { name: 'delete_dossier_history', description: 'Delete a history record belonging to a person in the authenticated user’s Dosier.', inputSchema: { type: 'object', required: ['personId', 'recordId'], properties: { personId: { type: 'integer', minimum: 1 }, recordId: { type: 'integer', minimum: 1 } } } },
   { name: 'create_dossier_reflection', description: 'Add a relationship reflection and attribute it to me or AI. Actor defaults to AI when omitted.', inputSchema: { type: 'object', required: ['personId', 'content'], properties: { personId: { type: 'integer', minimum: 1 }, content: { type: 'string', minLength: 1, maxLength: 12000 }, actor: { type: 'string', enum: ['me', 'ai'] } } } },
   { name: 'delete_dossier_reflection', description: 'Delete a reflection belonging to a person in the authenticated user’s Dosier.', inputSchema: { type: 'object', required: ['personId', 'reflectionId'], properties: { personId: { type: 'integer', minimum: 1 }, reflectionId: { type: 'integer', minimum: 1 } } } },
   { name: 'list_self_dossier_areas', description: 'List self-dossier areas belonging to the authenticated Dross user.', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
   { name: 'get_self_dossier_area', description: 'Read one self-dossier area, including its dated history, attributed reflections, and timestamped change comments.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } },
-  { name: 'create_self_dossier_area', description: 'Create an area in the authenticated user’s self dossier.', inputSchema: { type: 'object', required: ['title'], properties: { title: { type: 'string', minLength: 1, maxLength: 120 }, relationship: { type: 'string', maxLength: 6000 }, currentState: { type: 'string', maxLength: 6000 }, careNotes: { type: 'string', maxLength: 6000 } } } },
-  { name: 'update_self_dossier_area', description: 'Update an area in the authenticated user’s self dossier.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 }, title: { type: 'string', minLength: 1, maxLength: 120 }, relationship: { type: 'string', maxLength: 6000 }, currentState: { type: 'string', maxLength: 6000 }, careNotes: { type: 'string', maxLength: 6000 } }, anyOf: [{ required: ['title'] }, { required: ['relationship'] }, { required: ['currentState'] }, { required: ['careNotes'] }] } },
+  { name: 'create_self_dossier_area', description: 'Create an area in the authenticated user’s self dossier, including importance and temperature scores from 0 to 100.', inputSchema: { type: 'object', required: ['title'], properties: { title: { type: 'string', minLength: 1, maxLength: 120 }, relationship: { type: 'string', maxLength: 6000 }, currentState: { type: 'string', maxLength: 6000 }, careNotes: { type: 'string', maxLength: 6000 }, importanceScore: { type: 'integer', minimum: 0, maximum: 100 }, temperatureScore: { type: 'integer', minimum: 0, maximum: 100 } } } },
+  { name: 'update_self_dossier_area', description: 'Update a self-dossier area’s details and scores from 0 to 100.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 }, title: { type: 'string', minLength: 1, maxLength: 120 }, relationship: { type: 'string', maxLength: 6000 }, currentState: { type: 'string', maxLength: 6000 }, careNotes: { type: 'string', maxLength: 6000 }, importanceScore: { type: 'integer', minimum: 0, maximum: 100 }, temperatureScore: { type: 'integer', minimum: 0, maximum: 100 } }, anyOf: [{ required: ['title'] }, { required: ['relationship'] }, { required: ['currentState'] }, { required: ['careNotes'] }, { required: ['importanceScore'] }, { required: ['temperatureScore'] }] } },
   { name: 'delete_self_dossier_area', description: 'Delete an area belonging to the authenticated user’s self dossier and its history and reflections.', inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } },
   { name: 'list_self_dossier_comments', description: 'List timestamped, attributable changes across the authenticated user’s self dossier.', inputSchema: { type: 'object', properties: { areaId: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1, maximum: 200 } } } },
   { name: 'create_self_dossier_history', description: 'Add a dated self-dossier history record. Records may be manual, journal-derived, or AI-authored; a supplied sourceJournalEntryId must belong to the authenticated user.', inputSchema: { type: 'object', required: ['areaId', 'content'], properties: { areaId: { type: 'integer', minimum: 1 }, title: { type: 'string', maxLength: 200 }, content: { type: 'string', minLength: 1, maxLength: 12000 }, occurredAt: { type: 'string', format: 'date-time' }, sourceType: { type: 'string', enum: ['manual', 'journal', 'ai'] }, sourceJournalEntryId: { type: 'integer', minimum: 1 } } } },
@@ -712,6 +712,8 @@ export async function POST(request: Request) {
       relationship: selfDossierAreas.relationship,
       currentState: selfDossierAreas.currentState,
       careNotes: selfDossierAreas.careNotes,
+      importanceScore: selfDossierAreas.importanceScore,
+      temperatureScore: selfDossierAreas.temperatureScore,
       createdAt: selfDossierAreas.createdAt,
       updatedAt: selfDossierAreas.updatedAt,
     }).from(selfDossierAreas)
@@ -728,6 +730,8 @@ export async function POST(request: Request) {
       relationship: selfDossierAreas.relationship,
       currentState: selfDossierAreas.currentState,
       careNotes: selfDossierAreas.careNotes,
+      importanceScore: selfDossierAreas.importanceScore,
+      temperatureScore: selfDossierAreas.temperatureScore,
       createdAt: selfDossierAreas.createdAt,
       updatedAt: selfDossierAreas.updatedAt,
     }).from(selfDossierAreas)
@@ -749,7 +753,7 @@ export async function POST(request: Request) {
       value = { area, history, reflections, comments }
     }
   } else if (name === 'create_self_dossier_area') {
-    if (typeof args.title !== 'string' || !args.title.trim() || args.title.trim().length > 120 || (args.relationship !== undefined && (typeof args.relationship !== 'string' || args.relationship.trim().length > 6000)) || (args.currentState !== undefined && (typeof args.currentState !== 'string' || args.currentState.trim().length > 6000)) || (args.careNotes !== undefined && (typeof args.careNotes !== 'string' || args.careNotes.trim().length > 6000))) {
+    if (typeof args.title !== 'string' || !args.title.trim() || args.title.trim().length > 120 || (args.relationship !== undefined && (typeof args.relationship !== 'string' || args.relationship.trim().length > 6000)) || (args.currentState !== undefined && (typeof args.currentState !== 'string' || args.currentState.trim().length > 6000)) || (args.careNotes !== undefined && (typeof args.careNotes !== 'string' || args.careNotes.trim().length > 6000)) || (args.importanceScore !== undefined && (!Number.isInteger(args.importanceScore) || args.importanceScore < 0 || args.importanceScore > 100)) || (args.temperatureScore !== undefined && (!Number.isInteger(args.temperatureScore) || args.temperatureScore < 0 || args.temperatureScore > 100))) {
       return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid self-dossier area fields' } })
     }
     value = await db.transaction(async (tx) => {
@@ -759,7 +763,9 @@ export async function POST(request: Request) {
         relationship: args.relationship?.trim() ?? '',
         currentState: args.currentState?.trim() ?? '',
         careNotes: args.careNotes?.trim() ?? '',
-      }).returning({ id: selfDossierAreas.id, title: selfDossierAreas.title, relationship: selfDossierAreas.relationship, currentState: selfDossierAreas.currentState, careNotes: selfDossierAreas.careNotes, createdAt: selfDossierAreas.createdAt, updatedAt: selfDossierAreas.updatedAt })
+        importanceScore: args.importanceScore ?? 50,
+        temperatureScore: args.temperatureScore ?? 50,
+      }).returning({ id: selfDossierAreas.id, title: selfDossierAreas.title, relationship: selfDossierAreas.relationship, currentState: selfDossierAreas.currentState, careNotes: selfDossierAreas.careNotes, importanceScore: selfDossierAreas.importanceScore, temperatureScore: selfDossierAreas.temperatureScore, createdAt: selfDossierAreas.createdAt, updatedAt: selfDossierAreas.updatedAt })
       await tx.insert(selfDossierComments).values({
         userId: user.id, areaId: area.id, areaTitle: area.title, targetType: 'area', targetId: area.id,
         action: 'create', actor: 'ai', comment: `Created self-dossier area “${area.title}” through MCP.`,
@@ -767,7 +773,7 @@ export async function POST(request: Request) {
       return area
     })
   } else if (name === 'update_self_dossier_area') {
-    if (!Number.isSafeInteger(args.id) || args.id < 1 || !['title', 'relationship', 'currentState', 'careNotes'].some((field) => args[field] !== undefined) || (args.title !== undefined && (typeof args.title !== 'string' || !args.title.trim() || args.title.trim().length > 120)) || (args.relationship !== undefined && (typeof args.relationship !== 'string' || args.relationship.trim().length > 6000)) || (args.currentState !== undefined && (typeof args.currentState !== 'string' || args.currentState.trim().length > 6000)) || (args.careNotes !== undefined && (typeof args.careNotes !== 'string' || args.careNotes.trim().length > 6000))) {
+    if (!Number.isSafeInteger(args.id) || args.id < 1 || !['title', 'relationship', 'currentState', 'careNotes', 'importanceScore', 'temperatureScore'].some((field) => args[field] !== undefined) || (args.title !== undefined && (typeof args.title !== 'string' || !args.title.trim() || args.title.trim().length > 120)) || (args.relationship !== undefined && (typeof args.relationship !== 'string' || args.relationship.trim().length > 6000)) || (args.currentState !== undefined && (typeof args.currentState !== 'string' || args.currentState.trim().length > 6000)) || (args.careNotes !== undefined && (typeof args.careNotes !== 'string' || args.careNotes.trim().length > 6000)) || (args.importanceScore !== undefined && (!Number.isInteger(args.importanceScore) || args.importanceScore < 0 || args.importanceScore > 100)) || (args.temperatureScore !== undefined && (!Number.isInteger(args.temperatureScore) || args.temperatureScore < 0 || args.temperatureScore > 100))) {
       return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid self-dossier area fields' } })
     }
     const area = await db.transaction(async (tx) => {
@@ -779,17 +785,21 @@ export async function POST(request: Request) {
         relationship: args.relationship?.trim() ?? current.relationship,
         currentState: args.currentState?.trim() ?? current.currentState,
         careNotes: args.careNotes?.trim() ?? current.careNotes,
+        importanceScore: args.importanceScore ?? current.importanceScore,
+        temperatureScore: args.temperatureScore ?? current.temperatureScore,
       }
       const changes = [
         ...(current.title !== next.title ? [`title: “${current.title}” → “${next.title}”`] : []),
         ...(current.relationship !== next.relationship ? ['relationship updated'] : []),
         ...(current.currentState !== next.currentState ? ['current state updated'] : []),
         ...(current.careNotes !== next.careNotes ? ['care notes updated'] : []),
+        ...(current.importanceScore !== next.importanceScore ? [`importance score: ${current.importanceScore} → ${next.importanceScore}`] : []),
+        ...(current.temperatureScore !== next.temperatureScore ? [`temperature score: ${current.temperatureScore} → ${next.temperatureScore}`] : []),
       ]
       if (changes.length === 0) return current
       const [updated] = await tx.update(selfDossierAreas).set({ ...next, updatedAt: new Date() })
         .where(and(eq(selfDossierAreas.id, current.id), eq(selfDossierAreas.userId, user.id)))
-        .returning({ id: selfDossierAreas.id, title: selfDossierAreas.title, relationship: selfDossierAreas.relationship, currentState: selfDossierAreas.currentState, careNotes: selfDossierAreas.careNotes, createdAt: selfDossierAreas.createdAt, updatedAt: selfDossierAreas.updatedAt })
+        .returning({ id: selfDossierAreas.id, title: selfDossierAreas.title, relationship: selfDossierAreas.relationship, currentState: selfDossierAreas.currentState, careNotes: selfDossierAreas.careNotes, importanceScore: selfDossierAreas.importanceScore, temperatureScore: selfDossierAreas.temperatureScore, createdAt: selfDossierAreas.createdAt, updatedAt: selfDossierAreas.updatedAt })
       await tx.insert(selfDossierComments).values({
         userId: user.id, areaId: current.id, areaTitle: updated.title, targetType: 'area', targetId: current.id,
         action: 'update', actor: 'ai', comment: `Updated self-dossier area through MCP: ${changes.join('; ')}.`,
@@ -970,7 +980,7 @@ export async function POST(request: Request) {
       value = { person, history, reflections, comments }
     }
   } else if (name === 'create_dossier_person') {
-    if (typeof args.name !== 'string' || !args.name.trim() || args.name.trim().length > 160 || (args.importance !== undefined && (typeof args.importance !== 'string' || args.importance.trim().length > 500)) || (args.relationshipLevel !== undefined && (typeof args.relationshipLevel !== 'string' || args.relationshipLevel.trim().length > 500)) || (args.importanceScore !== undefined && (!Number.isInteger(args.importanceScore) || args.importanceScore < 0 || args.importanceScore > 100)) || (args.temperatureScore !== undefined && (!Number.isInteger(args.temperatureScore) || args.temperatureScore < 0 || args.temperatureScore > 100))) {
+    if (typeof args.name !== 'string' || !args.name.trim() || args.name.trim().length > 160 || (args.importance !== undefined && (typeof args.importance !== 'string' || args.importance.trim().length > 500)) || (args.relationshipLevel !== undefined && (typeof args.relationshipLevel !== 'string' || args.relationshipLevel.trim().length > 500)) || (args.careNotes !== undefined && (typeof args.careNotes !== 'string' || args.careNotes.trim().length > 6000)) || (args.importanceScore !== undefined && (!Number.isInteger(args.importanceScore) || args.importanceScore < 0 || args.importanceScore > 100)) || (args.temperatureScore !== undefined && (!Number.isInteger(args.temperatureScore) || args.temperatureScore < 0 || args.temperatureScore > 100))) {
       return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid Dosier person fields' } })
     }
     const person = await db.transaction(async (tx) => {
@@ -979,6 +989,7 @@ export async function POST(request: Request) {
         name: args.name.trim(),
         importance: args.importance?.trim() ?? '',
         relationshipLevel: args.relationshipLevel?.trim() ?? '',
+        careNotes: args.careNotes?.trim() ?? '',
         importanceScore: args.importanceScore ?? 50,
         temperatureScore: args.temperatureScore ?? 50,
       }).returning()
@@ -996,7 +1007,7 @@ export async function POST(request: Request) {
     })
     value = person
   } else if (name === 'update_dossier_person') {
-    if (!Number.isSafeInteger(args.personId) || args.personId < 1 || !['name', 'importance', 'relationshipLevel', 'importanceScore', 'temperatureScore'].some((field) => args[field] !== undefined) || (args.importanceScore !== undefined && (!Number.isInteger(args.importanceScore) || args.importanceScore < 0 || args.importanceScore > 100)) || (args.temperatureScore !== undefined && (!Number.isInteger(args.temperatureScore) || args.temperatureScore < 0 || args.temperatureScore > 100)) || (args.name !== undefined && (typeof args.name !== 'string' || !args.name.trim() || args.name.trim().length > 160)) || (args.importance !== undefined && (typeof args.importance !== 'string' || args.importance.trim().length > 500)) || (args.relationshipLevel !== undefined && (typeof args.relationshipLevel !== 'string' || args.relationshipLevel.trim().length > 500))) {
+    if (!Number.isSafeInteger(args.personId) || args.personId < 1 || !['name', 'importance', 'relationshipLevel', 'careNotes', 'importanceScore', 'temperatureScore'].some((field) => args[field] !== undefined) || (args.importanceScore !== undefined && (!Number.isInteger(args.importanceScore) || args.importanceScore < 0 || args.importanceScore > 100)) || (args.temperatureScore !== undefined && (!Number.isInteger(args.temperatureScore) || args.temperatureScore < 0 || args.temperatureScore > 100)) || (args.name !== undefined && (typeof args.name !== 'string' || !args.name.trim() || args.name.trim().length > 160)) || (args.importance !== undefined && (typeof args.importance !== 'string' || args.importance.trim().length > 500)) || (args.relationshipLevel !== undefined && (typeof args.relationshipLevel !== 'string' || args.relationshipLevel.trim().length > 500)) || (args.careNotes !== undefined && (typeof args.careNotes !== 'string' || args.careNotes.trim().length > 6000))) {
       return NextResponse.json({ jsonrpc: '2.0', id: body.id, error: { code: -32602, message: 'Invalid Dosier person fields' } })
     }
     const person = await db.transaction(async (tx) => {
@@ -1007,6 +1018,7 @@ export async function POST(request: Request) {
         name: args.name?.trim() ?? current.name,
         importance: args.importance?.trim() ?? current.importance,
         relationshipLevel: args.relationshipLevel?.trim() ?? current.relationshipLevel,
+        careNotes: args.careNotes?.trim() ?? current.careNotes,
         importanceScore: args.importanceScore ?? current.importanceScore,
         temperatureScore: args.temperatureScore ?? current.temperatureScore,
       }
@@ -1014,6 +1026,7 @@ export async function POST(request: Request) {
         ...(current.name !== next.name ? [`name: “${current.name}” → “${next.name}”`] : []),
         ...(current.importance !== next.importance ? [`importance: “${current.importance}” → “${next.importance}”`] : []),
         ...(current.relationshipLevel !== next.relationshipLevel ? [`relationship level: “${current.relationshipLevel}” → “${next.relationshipLevel}”`] : []),
+        ...(current.careNotes !== next.careNotes ? ['care notes updated'] : []),
         ...(current.importanceScore !== next.importanceScore ? [`importance score: ${current.importanceScore} → ${next.importanceScore}`] : []),
         ...(current.temperatureScore !== next.temperatureScore ? [`temperature score: ${current.temperatureScore} → ${next.temperatureScore}`] : []),
       ]
